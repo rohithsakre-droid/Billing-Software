@@ -4,6 +4,7 @@ import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../models/company_settings.dart';
+import '../models/customer.dart';
 import '../models/invoice.dart';
 import '../models/product.dart';
 
@@ -75,6 +76,18 @@ class DBHelper {
             )
           ''');
 
+          // Customers Table
+          await db.execute('''
+            CREATE TABLE customers (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              address TEXT,
+              phone TEXT,
+              gstin TEXT,
+              state TEXT NOT NULL
+            )
+          ''');
+
           // Invoices Table
           await db.execute('''
             CREATE TABLE invoices (
@@ -92,7 +105,8 @@ class DBHelper {
               tax_total REAL NOT NULL,
               grand_total REAL NOT NULL,
               amount_in_words TEXT NOT NULL,
-              created_at TEXT NOT NULL
+              created_at TEXT NOT NULL,
+              is_inter_state INTEGER DEFAULT 0
             )
           ''');
 
@@ -151,6 +165,15 @@ class DBHelper {
             'unit': 'Nos',
             'price': 6800.0,
             'gst_rate': 18.0,
+          });
+
+          // Seed Sample Catalog Customer
+          await db.insert('customers', {
+            'name': 'SNAPTECH ANALYTICALS PVT LTD',
+            'address': '7TH BLOCK No.278Y 1ST MAIN BSK III STAGE BANGALORE',
+            'phone': '9844003980',
+            'gstin': '29AAPCS0531E1ZD',
+            'state': '29-Karnataka',
           });
 
           // Seed Sample Invoice #512 (Matching the uploaded image)
@@ -226,6 +249,23 @@ class DBHelper {
           try {
             await db.execute('ALTER TABLE company_settings ADD COLUMN pdf_col_widths TEXT DEFAULT "0.50,3.40,1.10,1.00,0.90,1.50,1.50,1.60"');
           } catch (_) {}
+          // Customers Table (migration for existing databases)
+          try {
+            await db.execute('''
+              CREATE TABLE IF NOT EXISTS customers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                address TEXT,
+                phone TEXT,
+                gstin TEXT,
+                state TEXT NOT NULL
+              )
+            ''');
+          } catch (_) {}
+          // Inter-state override column on invoices
+          try {
+            await db.execute('ALTER TABLE invoices ADD COLUMN is_inter_state INTEGER');
+          } catch (_) {}
         },
       ),
     );
@@ -278,6 +318,33 @@ class DBHelper {
   static Future<int> deleteProduct(int id) async {
     final db = await database;
     return await db.delete('products', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // --- Customer Operations ---
+  static Future<List<Customer>> getAllCustomers() async {
+    final db = await database;
+    final rows = await db.query('customers', orderBy: 'name ASC');
+    return rows.map((r) => Customer.fromMap(r)).toList();
+  }
+
+  static Future<int> insertCustomer(Customer customer) async {
+    final db = await database;
+    return await db.insert('customers', customer.toMap());
+  }
+
+  static Future<int> updateCustomer(Customer customer) async {
+    final db = await database;
+    return await db.update(
+      'customers',
+      customer.toMap(),
+      where: 'id = ?',
+      whereArgs: [customer.id],
+    );
+  }
+
+  static Future<int> deleteCustomer(int id) async {
+    final db = await database;
+    return await db.delete('customers', where: 'id = ?', whereArgs: [id]);
   }
 
   // --- Invoice Operations ---

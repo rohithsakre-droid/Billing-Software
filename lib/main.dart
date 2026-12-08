@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'models/invoice.dart';
 import 'screens/billing_screen.dart';
+import 'screens/customers_screen.dart';
 import 'screens/history_screen.dart';
 import 'screens/products_screen.dart';
 import 'screens/settings_screen.dart';
@@ -86,6 +87,7 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
         onSelectInvoice: _onSelectInvoiceToEdit,
       ),
       const ProductsScreen(),
+      const CustomersScreen(),
       const SettingsScreen(),
     ];
 
@@ -158,6 +160,11 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
                 icon: Icon(Icons.inventory_2_outlined),
                 selectedIcon: Icon(Icons.inventory_2, color: Color(0xFF1E3A8A)),
                 label: Text('Products Catalog'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.people_outline),
+                selectedIcon: Icon(Icons.people, color: Color(0xFF1E3A8A)),
+                label: Text('Customers Catalog'),
               ),
               NavigationRailDestination(
                 icon: Icon(Icons.settings_outlined),

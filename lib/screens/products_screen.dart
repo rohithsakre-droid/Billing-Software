@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../database/db_helper.dart';
 import '../models/product.dart';
+import '../widgets/gst_rate_field.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -158,23 +159,11 @@ class _ProductsScreenState extends State<ProductsScreen> {
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: DropdownButtonFormField<double>(
-                                initialValue: selectedGst,
-                                decoration: const InputDecoration(
-                                  labelText: 'GST Rate',
-                                  border: OutlineInputBorder(),
-                                ),
-                                items: const [
-                                  DropdownMenuItem(value: 0.0, child: Text('0% GST')),
-                                  DropdownMenuItem(value: 5.0, child: Text('5% GST')),
-                                  DropdownMenuItem(value: 12.0, child: Text('12% GST')),
-                                  DropdownMenuItem(value: 18.0, child: Text('18% GST')),
-                                  DropdownMenuItem(value: 28.0, child: Text('28% GST')),
-                                ],
+                              child: GstRateField(
+                                value: selectedGst,
+                                labelText: 'GST Rate (%)',
                                 onChanged: (val) {
-                                  if (val != null) {
-                                    setDlgState(() => selectedGst = val);
-                                  }
+                                  setDlgState(() => selectedGst = val);
                                 },
                               ),
                             ),

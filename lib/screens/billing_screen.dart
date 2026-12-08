@@ -3,10 +3,12 @@ import 'package:intl/intl.dart';
 import 'package:printing/printing.dart';
 import '../database/db_helper.dart';
 import '../models/company_settings.dart';
+import '../models/customer.dart';
 import '../models/invoice.dart';
 import '../models/pdf_layout_config.dart';
 import '../models/product.dart';
 import '../services/pdf_service.dart';
+import '../widgets/gst_rate_field.dart';
 import 'invoice_preview_dialog.dart';
 
 const List<String> kIndianStates = [
@@ -123,6 +125,8 @@ class _BillingScreenState extends State<BillingScreen> {
   final List<LineItemEditor> _itemEditors = [];
   CompanySettings _companySettings = const CompanySettings();
   List<Product> _catalogProducts = [];
+  List<Customer> _catalogCustomers = [];
+  bool _isInterState = false;
 
   bool _showLivePreview = true;
   bool _showLayoutControls = false;
@@ -145,11 +149,13 @@ class _BillingScreenState extends State<BillingScreen> {
   Future<void> _loadInitialData() async {
     final settings = await DBHelper.getCompanySettings();
     final products = await DBHelper.getAllProducts();
+    final customers = await DBHelper.getAllCustomers();
 
     if (mounted) {
       setState(() {
         _companySettings = settings;
         _catalogProducts = products;
+        _catalogCustomers = customers;
         _layoutConfig = settings.pdfLayout;
       });
     }
@@ -179,6 +185,7 @@ class _BillingScreenState extends State<BillingScreen> {
           kIndianStates.contains(inv.customerState)
               ? inv.customerState
               : '29-Karnataka';
+      _isInterState = inv.isInterState;
 
       for (final item in inv.items) {
         final editor = LineItemEditor(
@@ -254,6 +261,7 @@ class _BillingScreenState extends State<BillingScreen> {
       _customerPhoneCtrl.clear();
       _customerGstinCtrl.clear();
       _customerState = '29-Karnataka';
+      _isInterState = false;
 
       _addNewLineItem();
     });
@@ -331,6 +339,7 @@ class _BillingScreenState extends State<BillingScreen> {
         pdfRowPadding: _layoutConfig.rowPadding,
         pdfColWidths: _layoutConfig.encodeColWidths(),
       ),
+      isInterStateOverride: _isInterState,
     );
   }
 
@@ -407,6 +416,115 @@ class _BillingScreenState extends State<BillingScreen> {
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
+  }
+
+  void _syncInterStateFromState(String state) {
+    final sellerMatch = RegExp(r'^(\d{2})').firstMatch(_companySettings.state.trim());
+    final buyerMatch = RegExp(r'^(\d{2})').firstMatch(state.trim());
+    if (sellerMatch != null && buyerMatch != null) {
+      _isInterState = sellerMatch.group(1) != buyerMatch.group(1);
+    }
+  }
+
+  void _applyCustomerFromCatalog(Customer c) {
+    setState(() {
+      _customerNameCtrl.text = c.name;
+      _customerAddressCtrl.text = c.address;
+      _customerPhoneCtrl.text = c.phone;
+      _customerGstinCtrl.text = c.gstin;
+      if (kIndianStates.contains(c.state)) {
+        _customerState = c.state;
+        _placeOfSupply = c.state;
+        _syncInterStateFromState(c.state);
+      }
+    });
+  }
+
+  Future<void> _saveCurrentCustomerToCatalog() async {
+    final name = _customerNameCtrl.text.trim();
+    if (name.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Enter a customer name first to save to catalog')),
+      );
+      return;
+    }
+    final customer = Customer(
+      name: name,
+      address: _customerAddressCtrl.text.trim(),
+      phone: _customerPhoneCtrl.text.trim(),
+      gstin: _customerGstinCtrl.text.trim().toUpperCase(),
+      state: _customerState,
+    );
+    await DBHelper.insertCustomer(customer);
+    final updated = await DBHelper.getAllCustomers();
+    if (mounted) {
+      setState(() => _catalogCustomers = updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved "$name" to Customers Catalog!')),
+      );
+    }
+  }
+
+  Future<void> _showCustomerPicker() async {
+    final fresh = await DBHelper.getAllCustomers();
+    if (mounted) setState(() => _catalogCustomers = fresh);
+    if (!mounted) return;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) {
+        return SizedBox(
+          height: 480,
+          child: Column(
+            children: [
+              AppBar(
+                title: const Text('Select Customer from Catalog'),
+                automaticallyImplyLeading: false,
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: _catalogCustomers.isEmpty
+                    ? const Center(child: Text('No catalog customers available'))
+                    : ListView.builder(
+                        itemCount: _catalogCustomers.length,
+                        itemBuilder: (context, idx) {
+                          final c = _catalogCustomers[idx];
+                          return ListTile(
+                            leading: CircleAvatar(
+                              child: Text(
+                                c.name.isNotEmpty ? c.name[0].toUpperCase() : '?',
+                              ),
+                            ),
+                            title: Text(
+                              c.name,
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            subtitle: Text(
+                              [
+                                if (c.phone.isNotEmpty) 'Ph: ${c.phone}',
+                                if (c.gstin.isNotEmpty) 'GSTIN: ${c.gstin}',
+                                c.state,
+                              ].join(' | '),
+                            ),
+                            onTap: () {
+                              _applyCustomerFromCatalog(c);
+                              Navigator.of(ctx).pop();
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   void _showCatalogPicker() {
@@ -1038,12 +1156,31 @@ class _BillingScreenState extends State<BillingScreen> {
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) {
-                        setState(() => _placeOfSupply = val);
+                        setState(() {
+                          _placeOfSupply = val;
+                          _syncInterStateFromState(val);
+                        });
                       }
                     },
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text(
+                'Inter-state Invoice (IGST only)',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+              ),
+              subtitle: const Text(
+                'Enable to apply IGST only without CGST / SGST split',
+                style: TextStyle(fontSize: 12),
+              ),
+              value: _isInterState,
+              onChanged: (val) {
+                setState(() => _isInterState = val);
+              },
             ),
           ],
         ),
@@ -1059,13 +1196,32 @@ class _BillingScreenState extends State<BillingScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Icon(Icons.person, size: 20),
-                SizedBox(width: 6),
-                Text(
-                  'Bill To (Customer Information)',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                const Row(
+                  children: [
+                    Icon(Icons.person, size: 20),
+                    SizedBox(width: 6),
+                    Text(
+                      'Bill To (Customer Information)',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.person_add_alt_1_outlined, size: 20),
+                      tooltip: 'Save current customer to Catalog',
+                      onPressed: _saveCurrentCustomerToCatalog,
+                    ),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.contacts_outlined, size: 18),
+                      label: const Text('Select from Catalog'),
+                      onPressed: _showCustomerPicker,
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1132,7 +1288,10 @@ class _BillingScreenState extends State<BillingScreen> {
                     }).toList(),
                     onChanged: (val) {
                       if (val != null) {
-                        setState(() => _customerState = val);
+                        setState(() {
+                          _customerState = val;
+                          _syncInterStateFromState(val);
+                        });
                       }
                     },
                   ),
@@ -1349,28 +1508,14 @@ class _BillingScreenState extends State<BillingScreen> {
                         ),
                         const SizedBox(width: 8),
 
-                        // GST Rate
+                        // GST Rate (editable + preset dropdown)
                         Expanded(
                           flex: 2,
-                          child: DropdownButtonFormField<double>(
-                            isExpanded: true,
-                            initialValue: editor.gstRate,
-                            decoration: const InputDecoration(
-                              labelText: 'GST %',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            items: const [
-                              DropdownMenuItem(value: 0.0, child: Text('0%')),
-                              DropdownMenuItem(value: 5.0, child: Text('5%')),
-                              DropdownMenuItem(value: 12.0, child: Text('12%')),
-                              DropdownMenuItem(value: 18.0, child: Text('18%')),
-                              DropdownMenuItem(value: 28.0, child: Text('28%')),
-                            ],
+                          child: GstRateField(
+                            value: editor.gstRate,
+                            isDense: true,
                             onChanged: (val) {
-                              if (val != null) {
-                                setState(() => editor.gstRate = val);
-                              }
+                              setState(() => editor.gstRate = val);
                             },
                           ),
                         ),

@@ -121,6 +121,7 @@ class Invoice {
   final List<InvoiceItem> items;
   final CompanySettings companySettings;
   final String createdAt;
+  final bool? isInterStateOverride;
 
   Invoice({
     this.id,
@@ -135,6 +136,7 @@ class Invoice {
     this.items = const [],
     this.companySettings = const CompanySettings(),
     String? createdAt,
+    this.isInterStateOverride,
   }) : createdAt = createdAt ?? DateTime.now().toIso8601String();
 
   double get totalQuantity => items.fold(0.0, (sum, item) => sum + item.quantity);
@@ -149,6 +151,7 @@ class Invoice {
 
   /// Check whether transaction is inter-state (IGST) or intra-state (CGST + SGST)
   bool get isInterState {
+    if (isInterStateOverride != null) return isInterStateOverride!;
     final sellerCode = _extractStateCode(companySettings.state);
     final buyerCode = _extractStateCode(customerState.isNotEmpty ? customerState : placeOfSupply);
     if (sellerCode.isNotEmpty && buyerCode.isNotEmpty) {
@@ -232,6 +235,7 @@ class Invoice {
       'grand_total': grandTotal,
       'amount_in_words': amountInWords,
       'created_at': createdAt,
+      'is_inter_state': isInterState ? 1 : 0,
     };
   }
 
@@ -240,6 +244,7 @@ class Invoice {
     List<InvoiceItem> items = const [],
     CompanySettings companySettings = const CompanySettings(),
   }) {
+    final rawInterState = map['is_inter_state'] as int?;
     return Invoice(
       id: map['id'] as int?,
       invoiceNumber: map['invoice_number'] as String? ?? '',
@@ -253,6 +258,7 @@ class Invoice {
       items: items,
       companySettings: companySettings,
       createdAt: map['created_at'] as String?,
+      isInterStateOverride: rawInterState != null ? rawInterState == 1 : null,
     );
   }
 }

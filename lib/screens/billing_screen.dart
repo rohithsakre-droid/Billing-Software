@@ -4,6 +4,7 @@ import 'package:printing/printing.dart';
 import '../database/db_helper.dart';
 import '../models/company_settings.dart';
 import '../models/invoice.dart';
+import '../models/pdf_layout_config.dart';
 import '../models/product.dart';
 import '../services/pdf_service.dart';
 import 'invoice_preview_dialog.dart';
@@ -124,7 +125,10 @@ class _BillingScreenState extends State<BillingScreen> {
   List<Product> _catalogProducts = [];
 
   bool _showLivePreview = true;
+  bool _showLayoutControls = false;
   bool _isSaving = false;
+  bool _isPrinting = false;
+  PdfLayoutConfig _layoutConfig = const PdfLayoutConfig();
 
   final NumberFormat _inr = NumberFormat.currency(
     locale: 'en_IN',
@@ -146,13 +150,14 @@ class _BillingScreenState extends State<BillingScreen> {
       setState(() {
         _companySettings = settings;
         _catalogProducts = products;
+        _layoutConfig = settings.pdfLayout;
       });
     }
 
     if (widget.initialInvoice != null) {
       _loadFromInvoice(widget.initialInvoice!);
     } else {
-      _loadTemplateSample();
+      await _startNewInvoice();
     }
   }
 
@@ -321,7 +326,11 @@ class _BillingScreenState extends State<BillingScreen> {
       customerGstin: _customerGstinCtrl.text.trim(),
       customerState: _customerState,
       items: items,
-      companySettings: _companySettings,
+      companySettings: _companySettings.copyWith(
+        pdfTopMargin: _layoutConfig.topMargin,
+        pdfRowPadding: _layoutConfig.rowPadding,
+        pdfColWidths: _layoutConfig.encodeColWidths(),
+      ),
     );
   }
 
@@ -376,7 +385,10 @@ class _BillingScreenState extends State<BillingScreen> {
               onPressed: () {
                 showDialog(
                   context: context,
-                  builder: (_) => InvoicePreviewDialog(invoice: inv),
+                  builder: (_) => InvoicePreviewDialog(
+                  invoice: inv,
+                  layout: _layoutConfig,
+                ),
                 );
               },
             ),
@@ -526,7 +538,10 @@ class _BillingScreenState extends State<BillingScreen> {
                 onPressed: () {
                   showDialog(
                     context: context,
-                    builder: (_) => InvoicePreviewDialog(invoice: currentInvoice),
+                    builder: (_) => InvoicePreviewDialog(
+                      invoice: currentInvoice,
+                      layout: _layoutConfig,
+                    ),
                   );
                 },
               ),
@@ -535,7 +550,10 @@ class _BillingScreenState extends State<BillingScreen> {
                 icon: const Icon(Icons.download, color: Colors.teal),
                 tooltip: 'Save PDF to Downloads',
                 onPressed: () async {
-                  final path = await PdfService.exportPdfToDownloads(currentInvoice);
+                  final path = await PdfService.exportPdfToDownloads(
+                    currentInvoice,
+                    layout: _layoutConfig,
+                  );
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
@@ -615,25 +633,65 @@ class _BillingScreenState extends State<BillingScreen> {
                       children: [
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 10,
+                            horizontal: 12,
+                            vertical: 6,
                           ),
                           color: Colors.grey.shade200,
                           child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              const Row(
-                                children: [
-                                  Icon(Icons.visibility, size: 18),
-                                  SizedBox(width: 6),
-                                  Text(
-                                    'Live Invoice Format Preview',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                    ),
+                              const Icon(Icons.visibility, size: 18),
+                              const SizedBox(width: 6),
+                              const Expanded(
+                                child: Text(
+                                  'Live Invoice Format Preview',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
                                   ),
-                                ],
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: _showLayoutControls
+                                      ? Theme.of(context).colorScheme.primary
+                                      : Colors.black87,
+                                  backgroundColor: _showLayoutControls
+                                      ? Theme.of(context)
+                                          .colorScheme
+                                          .primary
+                                          .withValues(alpha: 0.1)
+                                      : null,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                ),
+                                icon: const Icon(Icons.tune, size: 16),
+                                label: const Text(
+                                  'Adjust Layout',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                                onPressed: () {
+                                  setState(() {
+                                    _showLayoutControls = !_showLayoutControls;
+                                  });
+                                },
+                              ),
+                              IconButton(
+                                icon: _isPrinting
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.print, size: 20),
+                                tooltip: 'Print Invoice',
+                                onPressed: _isPrinting
+                                    ? null
+                                    : () => _handlePrint(currentInvoice),
                               ),
                               IconButton(
                                 icon: const Icon(Icons.fullscreen, size: 20),
@@ -643,6 +701,7 @@ class _BillingScreenState extends State<BillingScreen> {
                                     context: context,
                                     builder: (_) => InvoicePreviewDialog(
                                       invoice: currentInvoice,
+                                      layout: _layoutConfig,
                                     ),
                                   );
                                 },
@@ -650,10 +709,14 @@ class _BillingScreenState extends State<BillingScreen> {
                             ],
                           ),
                         ),
+                        if (_showLayoutControls) _buildLayoutControlsPanel(),
                         Expanded(
                           child: PdfPreview(
-                            build: (format) =>
-                                PdfService.generateInvoicePdf(currentInvoice),
+                            build: (format) => PdfService.generateInvoicePdf(
+                              currentInvoice,
+                              layout: _layoutConfig,
+                            ),
+                            allowPrinting: false,
                             canChangeOrientation: false,
                             canChangePageFormat: false,
                             canDebug: false,
@@ -676,6 +739,229 @@ class _BillingScreenState extends State<BillingScreen> {
   }
 
   // --- Sub-Widgets ---
+
+  Future<void> _handlePrint(Invoice invoice) async {
+    if (_isPrinting) return;
+    setState(() => _isPrinting = true);
+    try {
+      await PdfService.printInvoice(invoice, layout: _layoutConfig);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not open print dialog: $e'),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isPrinting = false);
+    }
+  }
+
+  Future<void> _saveLayoutAsDefault() async {
+    final updated = _companySettings.copyWith(
+      pdfTopMargin: _layoutConfig.topMargin,
+      pdfRowPadding: _layoutConfig.rowPadding,
+      pdfColWidths: _layoutConfig.encodeColWidths(),
+    );
+    await DBHelper.updateCompanySettings(updated);
+    if (mounted) {
+      setState(() {
+        _companySettings = updated;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Preview layout saved as default!'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  void _resetLayoutDefaults() {
+    setState(() {
+      _layoutConfig = const PdfLayoutConfig();
+    });
+  }
+
+  Widget _buildLayoutControlsPanel() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          bottom: BorderSide(color: Colors.grey.shade300),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // 1. Top Clearance (Envelope spacing)
+          Row(
+            children: [
+              const Icon(Icons.vertical_align_bottom, size: 15, color: Colors.blueGrey),
+              const SizedBox(width: 6),
+              const Text(
+                'Top Clearance (Envelope):',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${_layoutConfig.topMargin.round()} pt',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              const Spacer(),
+              ActionChip(
+                label: const Text('Normal', style: TextStyle(fontSize: 11)),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                onPressed: () => setState(() {
+                  _layoutConfig = _layoutConfig.copyWith(
+                    topMargin: PdfLayoutConfig.defaultTopMargin,
+                  );
+                }),
+              ),
+              const SizedBox(width: 4),
+              ActionChip(
+                label: const Text('Envelope (+80pt)', style: TextStyle(fontSize: 11)),
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                onPressed: () => setState(() {
+                  _layoutConfig = _layoutConfig.copyWith(topMargin: 104.0);
+                }),
+              ),
+            ],
+          ),
+          Slider(
+            value: _layoutConfig.topMargin.clamp(10.0, 200.0),
+            min: 10.0,
+            max: 200.0,
+            divisions: 38,
+            label: '${_layoutConfig.topMargin.round()} pt',
+            onChanged: (v) {
+              setState(() {
+                _layoutConfig = _layoutConfig.copyWith(topMargin: v);
+              });
+            },
+          ),
+
+          // 2. Row Height / Padding
+          Row(
+            children: [
+              const Icon(Icons.table_rows, size: 15, color: Colors.blueGrey),
+              const SizedBox(width: 6),
+              const Text(
+                'Row Spacing / Height:',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${_layoutConfig.rowPadding.toStringAsFixed(0)} pt',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+              Expanded(
+                child: Slider(
+                  value: _layoutConfig.rowPadding.clamp(2.0, 20.0),
+                  min: 2.0,
+                  max: 20.0,
+                  divisions: 18,
+                  label: '${_layoutConfig.rowPadding.toStringAsFixed(0)} pt',
+                  onChanged: (v) {
+                    setState(() {
+                      _layoutConfig = _layoutConfig.copyWith(rowPadding: v);
+                    });
+                  },
+                ),
+              ),
+            ],
+          ),
+
+          // 3. Column Widths
+          const Row(
+            children: [
+              Icon(Icons.view_column, size: 15, color: Colors.blueGrey),
+              SizedBox(width: 6),
+              Text(
+                'Column Widths:',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: List.generate(_layoutConfig.colWidths.length, (i) {
+              final label = PdfLayoutConfig.columnLabels[i];
+              final widthVal = _layoutConfig.colWidths[i];
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '$label: ',
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                    ),
+                    InkWell(
+                      onTap: () => setState(() {
+                        _layoutConfig = _layoutConfig.withColumnWidth(i, widthVal - 0.2);
+                      }),
+                      child: const Padding(
+                        padding: EdgeInsets.all(2),
+                        child: Icon(Icons.remove, size: 14),
+                      ),
+                    ),
+                    Text(
+                      widthVal.toStringAsFixed(1),
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    InkWell(
+                      onTap: () => setState(() {
+                        _layoutConfig = _layoutConfig.withColumnWidth(i, widthVal + 0.2);
+                      }),
+                      child: const Padding(
+                        padding: EdgeInsets.all(2),
+                        child: Icon(Icons.add, size: 14),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton.icon(
+                icon: const Icon(Icons.restart_alt, size: 16),
+                label: const Text('Reset', style: TextStyle(fontSize: 12)),
+                onPressed: _resetLayoutDefaults,
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  textStyle: const TextStyle(fontSize: 12),
+                ),
+                icon: const Icon(Icons.save, size: 15),
+                label: const Text('Save as Default'),
+                onPressed: _saveLayoutAsDefault,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildMetaCard() {
     return Card(

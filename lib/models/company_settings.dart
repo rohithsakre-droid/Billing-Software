@@ -1,3 +1,5 @@
+import 'pdf_layout_config.dart';
+
 class CompanySettings {
   final int id;
   final String name;
@@ -24,6 +26,11 @@ class CompanySettings {
   final bool showTaxSummary;
   final bool showAmountInWords;
 
+  // --- PDF Preview Layout Adjustments ---
+  final double pdfTopMargin;
+  final double pdfRowPadding;
+  final String pdfColWidths;
+
   const CompanySettings({
     this.id = 1,
     this.name = 'INFOBYTE',
@@ -48,7 +55,16 @@ class CompanySettings {
     this.showTermsAndConditions = true,
     this.showTaxSummary = true,
     this.showAmountInWords = true,
+    this.pdfTopMargin = PdfLayoutConfig.defaultTopMargin,
+    this.pdfRowPadding = PdfLayoutConfig.defaultRowPadding,
+    this.pdfColWidths = '0.50,3.40,1.10,1.00,0.90,1.50,1.50,1.60',
   });
+
+  PdfLayoutConfig get pdfLayout => PdfLayoutConfig(
+        topMargin: pdfTopMargin,
+        rowPadding: pdfRowPadding,
+        colWidths: PdfLayoutConfig.decodeColWidths(pdfColWidths),
+      );
 
   CompanySettings copyWith({
     int? id,
@@ -73,6 +89,9 @@ class CompanySettings {
     bool? showTermsAndConditions,
     bool? showTaxSummary,
     bool? showAmountInWords,
+    double? pdfTopMargin,
+    double? pdfRowPadding,
+    String? pdfColWidths,
   }) {
     return CompanySettings(
       id: id ?? this.id,
@@ -97,6 +116,9 @@ class CompanySettings {
       showTermsAndConditions: showTermsAndConditions ?? this.showTermsAndConditions,
       showTaxSummary: showTaxSummary ?? this.showTaxSummary,
       showAmountInWords: showAmountInWords ?? this.showAmountInWords,
+      pdfTopMargin: pdfTopMargin ?? this.pdfTopMargin,
+      pdfRowPadding: pdfRowPadding ?? this.pdfRowPadding,
+      pdfColWidths: pdfColWidths ?? this.pdfColWidths,
     );
   }
 
@@ -124,6 +146,9 @@ class CompanySettings {
       'show_terms_and_conditions': showTermsAndConditions ? 1 : 0,
       'show_tax_summary': showTaxSummary ? 1 : 0,
       'show_amount_in_words': showAmountInWords ? 1 : 0,
+      'pdf_top_margin': pdfTopMargin,
+      'pdf_row_padding': pdfRowPadding,
+      'pdf_col_widths': pdfColWidths,
     };
   }
 
@@ -151,6 +176,12 @@ class CompanySettings {
       showTermsAndConditions: (map['show_terms_and_conditions'] as int? ?? 1) == 1,
       showTaxSummary: (map['show_tax_summary'] as int? ?? 1) == 1,
       showAmountInWords: (map['show_amount_in_words'] as int? ?? 1) == 1,
+      pdfTopMargin: (map['pdf_top_margin'] as num?)?.toDouble() ??
+          PdfLayoutConfig.defaultTopMargin,
+      pdfRowPadding: (map['pdf_row_padding'] as num?)?.toDouble() ??
+          PdfLayoutConfig.defaultRowPadding,
+      pdfColWidths: map['pdf_col_widths'] as String? ??
+          '0.50,3.40,1.10,1.00,0.90,1.50,1.50,1.60',
     );
   }
 }

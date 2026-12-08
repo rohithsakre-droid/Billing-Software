@@ -55,7 +55,10 @@ class DBHelper {
               show_signature INTEGER DEFAULT 1,
               show_terms_and_conditions INTEGER DEFAULT 1,
               show_tax_summary INTEGER DEFAULT 1,
-              show_amount_in_words INTEGER DEFAULT 1
+              show_amount_in_words INTEGER DEFAULT 1,
+              pdf_top_margin REAL DEFAULT 24.0,
+              pdf_row_padding REAL DEFAULT 5.0,
+              pdf_col_widths TEXT DEFAULT '0.50,3.40,1.10,1.00,0.90,1.50,1.50,1.60'
             )
           ''');
 
@@ -212,6 +215,16 @@ class DBHelper {
           } catch (_) {}
           try {
             await db.execute('ALTER TABLE company_settings ADD COLUMN show_amount_in_words INTEGER DEFAULT 1');
+          } catch (_) {}
+          // PDF Layout Adjustments
+          try {
+            await db.execute('ALTER TABLE company_settings ADD COLUMN pdf_top_margin REAL DEFAULT 24.0');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE company_settings ADD COLUMN pdf_row_padding REAL DEFAULT 5.0');
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE company_settings ADD COLUMN pdf_col_widths TEXT DEFAULT "0.50,3.40,1.10,1.00,0.90,1.50,1.50,1.60"');
           } catch (_) {}
         },
       ),

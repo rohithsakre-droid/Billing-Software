@@ -1,19 +1,66 @@
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 import '../models/invoice.dart';
+import '../models/pdf_layout_config.dart';
 import '../services/pdf_service.dart';
 
-class InvoicePreviewDialog extends StatelessWidget {
+class InvoicePreviewDialog extends StatefulWidget {
   final Invoice invoice;
+  final PdfLayoutConfig? layout;
 
-  const InvoicePreviewDialog({super.key, required this.invoice});
+  const InvoicePreviewDialog({
+    super.key,
+    required this.invoice,
+    this.layout,
+  });
+
+  @override
+  State<InvoicePreviewDialog> createState() => _InvoicePreviewDialogState();
+}
+
+class _InvoicePreviewDialogState extends State<InvoicePreviewDialog> {
+  bool _isPrinting = false;
+
+  Future<void> _handlePrint() async {
+    if (_isPrinting) return;
+    setState(() => _isPrinting = true);
+    try {
+      await PdfService.printInvoice(widget.invoice, layout: widget.layout);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not open print dialog: $e'),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isPrinting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Tax Invoice #${invoice.invoiceNumber}'),
+        title: Text('Tax Invoice #${widget.invoice.invoiceNumber}'),
         actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: ElevatedButton.icon(
+              icon: _isPrinting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.print, size: 18),
+              label: Text(_isPrinting ? 'Preparing...' : 'Print'),
+              onPressed: _isPrinting ? null : _handlePrint,
+            ),
+          ),
+          const SizedBox(width: 8),
           IconButton(
             tooltip: 'Close',
             icon: const Icon(Icons.close),
@@ -22,11 +69,16 @@ class InvoicePreviewDialog extends StatelessWidget {
         ],
       ),
       body: PdfPreview(
-        build: (format) => PdfService.generateInvoicePdf(invoice),
+        build: (format) => PdfService.generateInvoicePdf(
+          widget.invoice,
+          layout: widget.layout,
+        ),
+        allowPrinting: false,
         canChangeOrientation: false,
         canChangePageFormat: false,
         canDebug: false,
-        pdfFileName: 'Tax_Invoice_${invoice.invoiceNumber}.pdf',
+        dynamicLayout: false,
+        pdfFileName: 'Tax_Invoice_${widget.invoice.invoiceNumber}.pdf',
         actions: [
           PdfPreviewAction(
             icon: const Icon(Icons.save_alt),
@@ -34,7 +86,7 @@ class InvoicePreviewDialog extends StatelessWidget {
               final bytes = await build(pageFormat);
               await Printing.sharePdf(
                 bytes: bytes,
-                filename: 'Tax_Invoice_${invoice.invoiceNumber}.pdf',
+                filename: 'Tax_Invoice_${widget.invoice.invoiceNumber}.pdf',
               );
             },
           ),

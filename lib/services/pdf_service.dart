@@ -1,11 +1,13 @@
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../models/invoice.dart';
+import '../models/pdf_layout_config.dart';
 
 class PdfService {
   static final NumberFormat _inrFormat = NumberFormat.currency(
@@ -19,12 +21,18 @@ class PdfService {
   static String _formatCurrency(double val) => _inrFormat.format(val);
   static String _formatNum(double val) => _numFormat.format(val);
 
+  static pw.Font? _cachedRegular;
+  static pw.Font? _cachedBold;
+  static pw.Font? _cachedItalic;
+  static pw.Font? _cachedBoldItalic;
+  static Uint8List? _cachedDefaultSignature;
+
   static Future<Directory> getTargetSaveDirectory([String target = 'Downloads']) async {
     if (target.toLowerCase() == 'desktop') {
       try {
         final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
         if (home != null) {
-          final desktop = Directory('$home/Desktop');
+          final desktop = Directory(p.join(home, 'Desktop'));
           if (desktop.existsSync()) return desktop;
         }
       } catch (_) {}
@@ -36,56 +44,90 @@ class PdfService {
     try {
       final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
       if (home != null) {
-        final downloads = Directory('$home/Downloads');
+        final downloads = Directory(p.join(home, 'Downloads'));
         if (downloads.existsSync()) return downloads;
       }
     } catch (_) {}
     return await getApplicationDocumentsDirectory();
   }
 
-  static Future<String> exportPdf(Invoice invoice, {String? targetLocation}) async {
-    final bytes = await generateInvoicePdf(invoice);
+  static Future<String> exportPdf(
+    Invoice invoice, {
+    String? targetLocation,
+    PdfLayoutConfig? layout,
+  }) async {
+    final bytes = await generateInvoicePdf(invoice, layout: layout);
     final loc = targetLocation ?? invoice.companySettings.defaultSaveLocation;
     final dir = await getTargetSaveDirectory(loc);
 
     final safeNum = invoice.invoiceNumber.replaceAll(RegExp(r'[^\w\.-]'), '_');
-    final filePath = '${dir.path}/Tax_Invoice_$safeNum.pdf';
+    final filePath = p.join(dir.path, 'Tax_Invoice_$safeNum.pdf');
     final file = File(filePath);
     await file.writeAsBytes(bytes);
     return file.path;
   }
 
-  static Future<String> exportPdfToDownloads(Invoice invoice) async {
-    return exportPdf(invoice, targetLocation: 'Downloads');
+  static Future<String> exportPdfToDownloads(
+    Invoice invoice, {
+    PdfLayoutConfig? layout,
+  }) async {
+    return exportPdf(invoice, targetLocation: 'Downloads', layout: layout);
   }
 
-  static Future<String> exportPdfToDesktop(Invoice invoice) async {
-    return exportPdf(invoice, targetLocation: 'Desktop');
+  static Future<String> exportPdfToDesktop(
+    Invoice invoice, {
+    PdfLayoutConfig? layout,
+  }) async {
+    return exportPdf(invoice, targetLocation: 'Desktop', layout: layout);
   }
 
-  static Future<Uint8List> generateInvoicePdf(Invoice invoice) async {
+  /// Pre-generates the PDF bytes before invoking Printing.layoutPdf with
+  /// dynamicLayout: false to prevent main-thread semaphore deadlocks on macOS.
+  static Future<bool> printInvoice(
+    Invoice invoice, {
+    PdfLayoutConfig? layout,
+  }) async {
+    final bytes = await generateInvoicePdf(invoice, layout: layout);
+    final safeNum = invoice.invoiceNumber.replaceAll(RegExp(r'[^\w\.-]'), '_');
+    return await Printing.layoutPdf(
+      onLayout: (_) => bytes,
+      dynamicLayout: false,
+      name: 'Tax_Invoice_$safeNum.pdf',
+    );
+  }
+
+  static Future<Uint8List> generateInvoicePdf(
+    Invoice invoice, {
+    PdfLayoutConfig? layout,
+  }) async {
+    final effectiveLayout = layout ?? invoice.companySettings.pdfLayout;
     final pdf = pw.Document();
 
-    // Load bundled Roboto fonts to reliably support Rupee symbol '₹' offline
-    pw.Font fontRegular;
-    pw.Font fontBold;
-    pw.Font fontItalic;
-    pw.Font fontBoldItalic;
-    try {
-      final regData = await rootBundle.load('assets/fonts/Roboto-Regular.ttf');
-      final boldData = await rootBundle.load('assets/fonts/Roboto-Bold.ttf');
-      final italicData = await rootBundle.load('assets/fonts/Roboto-Italic.ttf');
-      final boldItalicData = await rootBundle.load('assets/fonts/Roboto-BoldItalic.ttf');
-      fontRegular = pw.Font.ttf(regData);
-      fontBold = pw.Font.ttf(boldData);
-      fontItalic = pw.Font.ttf(italicData);
-      fontBoldItalic = pw.Font.ttf(boldItalicData);
-    } catch (_) {
-      fontRegular = await PdfGoogleFonts.robotoRegular();
-      fontBold = await PdfGoogleFonts.robotoBold();
-      fontItalic = await PdfGoogleFonts.robotoItalic();
-      fontBoldItalic = await PdfGoogleFonts.robotoBoldItalic();
+    // Load bundled Roboto fonts (cached) to reliably support Rupee symbol '₹' offline
+    if (_cachedRegular == null ||
+        _cachedBold == null ||
+        _cachedItalic == null ||
+        _cachedBoldItalic == null) {
+      try {
+        final regData = await rootBundle.load('assets/fonts/Roboto-Regular.ttf');
+        final boldData = await rootBundle.load('assets/fonts/Roboto-Bold.ttf');
+        final italicData = await rootBundle.load('assets/fonts/Roboto-Italic.ttf');
+        final boldItalicData = await rootBundle.load('assets/fonts/Roboto-BoldItalic.ttf');
+        _cachedRegular = pw.Font.ttf(regData);
+        _cachedBold = pw.Font.ttf(boldData);
+        _cachedItalic = pw.Font.ttf(italicData);
+        _cachedBoldItalic = pw.Font.ttf(boldItalicData);
+      } catch (_) {
+        _cachedRegular = await PdfGoogleFonts.robotoRegular();
+        _cachedBold = await PdfGoogleFonts.robotoBold();
+        _cachedItalic = await PdfGoogleFonts.robotoItalic();
+        _cachedBoldItalic = await PdfGoogleFonts.robotoBoldItalic();
+      }
     }
+    final fontRegular = _cachedRegular!;
+    final fontBold = _cachedBold!;
+    final fontItalic = _cachedItalic!;
+    final fontBoldItalic = _cachedBoldItalic!;
 
     final theme = pw.ThemeData.withFont(
       base: fontRegular,
@@ -105,10 +147,13 @@ class PdfService {
       }
     }
     if (signatureImageBytes == null) {
-      try {
-        final d = await rootBundle.load('assets/images/default_signature.png');
-        signatureImageBytes = d.buffer.asUint8List();
-      } catch (_) {}
+      if (_cachedDefaultSignature == null) {
+        try {
+          final d = await rootBundle.load('assets/images/default_signature.png');
+          _cachedDefaultSignature = d.buffer.asUint8List();
+        } catch (_) {}
+      }
+      signatureImageBytes = _cachedDefaultSignature;
     }
 
     // Build UPI Payment URI for QR Code
@@ -133,7 +178,12 @@ class PdfService {
     pdf.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(24),
+        margin: pw.EdgeInsets.fromLTRB(
+          24,
+          effectiveLayout.topMargin.clamp(10.0, 220.0),
+          24,
+          24,
+        ),
         theme: theme,
         build: (context) {
           return pw.Column(
@@ -502,15 +552,9 @@ class PdfService {
                         verticalInside: borderSide,
                         bottom: borderSide,
                       ),
-                      columnWidths: const {
-                        0: pw.FlexColumnWidth(0.5), // #
-                        1: pw.FlexColumnWidth(3.4), // Item name
-                        2: pw.FlexColumnWidth(1.1), // HSN/SAC
-                        3: pw.FlexColumnWidth(1.0), // Quantity
-                        4: pw.FlexColumnWidth(0.9), // Unit
-                        5: pw.FlexColumnWidth(1.5), // Price/Unit
-                        6: pw.FlexColumnWidth(1.5), // GST
-                        7: pw.FlexColumnWidth(1.6), // Amount
+                      columnWidths: {
+                        for (int i = 0; i < effectiveLayout.colWidths.length; i++)
+                          i: pw.FlexColumnWidth(effectiveLayout.colWidths[i]),
                       },
                       children: [
                         // Table Header
@@ -531,17 +575,19 @@ class PdfService {
                         ...invoice.items.asMap().entries.map((entry) {
                           final idx = entry.key + 1;
                           final item = entry.value;
+                          final rowVPad = effectiveLayout.rowPadding;
                           return pw.TableRow(
                             children: [
                               _buildTableCell(
                                 '$idx',
                                 align: pw.TextAlign.center,
                                 isBold: true,
+                                verticalPadding: rowVPad,
                               ),
                               pw.Padding(
-                                padding: const pw.EdgeInsets.symmetric(
+                                padding: pw.EdgeInsets.symmetric(
                                   horizontal: 6,
-                                  vertical: 5,
+                                  vertical: rowVPad,
                                 ),
                                 child: pw.Column(
                                   crossAxisAlignment:
@@ -570,25 +616,29 @@ class PdfService {
                               _buildTableCell(
                                 item.hsnSac,
                                 align: pw.TextAlign.center,
+                                verticalPadding: rowVPad,
                               ),
                               _buildTableCell(
                                 item.quantity % 1 == 0
                                     ? item.quantity.toInt().toString()
                                     : item.quantity.toStringAsFixed(2),
                                 align: pw.TextAlign.center,
+                                verticalPadding: rowVPad,
                               ),
                               _buildTableCell(
                                 item.unit,
                                 align: pw.TextAlign.center,
+                                verticalPadding: rowVPad,
                               ),
                               _buildTableCell(
                                 _formatCurrency(item.price),
                                 align: pw.TextAlign.right,
+                                verticalPadding: rowVPad,
                               ),
                               pw.Padding(
-                                padding: const pw.EdgeInsets.symmetric(
+                                padding: pw.EdgeInsets.symmetric(
                                   horizontal: 6,
-                                  vertical: 5,
+                                  vertical: rowVPad,
                                 ),
                                 child: pw.Column(
                                   crossAxisAlignment: pw.CrossAxisAlignment.end,
@@ -610,6 +660,7 @@ class PdfService {
                               _buildTableCell(
                                 _formatCurrency(item.totalAmount),
                                 align: pw.TextAlign.right,
+                                verticalPadding: rowVPad,
                               ),
                             ],
                           );
@@ -1158,9 +1209,10 @@ class PdfService {
     String text, {
     pw.TextAlign align = pw.TextAlign.left,
     bool isBold = false,
+    double verticalPadding = 4,
   }) {
     return pw.Container(
-      padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+      padding: pw.EdgeInsets.symmetric(horizontal: 5, vertical: verticalPadding),
       alignment: align == pw.TextAlign.center
           ? pw.Alignment.center
           : (align == pw.TextAlign.right

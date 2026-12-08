@@ -1,0 +1,43 @@
+name: Build macOS Installer (DMG)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build macOS release
+        run: flutter build macos --release
+
+      - name: Create macOS DMG Installer
+        run: |
+          mkdir -p build/macos/dmg_stage
+          cp -R build/macos/Build/Products/Release/billing_app.app build/macos/dmg_stage/
+          ln -s /Applications build/macos/dmg_stage/Applications
+          hdiutil create -volname "INFOBYTE Billing Software" \
+            -srcfolder build/macos/dmg_stage \
+            -ov -format UDZO \
+            build/macos/BillingApp_macOS.dmg
+
+      - name: Upload macOS DMG Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BillingApp-macOS-DMG
+          path: build/macos/BillingApp_macOS.dmg

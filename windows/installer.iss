@@ -14,6 +14,7 @@ AllowNoIcons=yes
 PrivilegesRequired=lowest
 OutputDir=..\build\windows\installer
 OutputBaseFilename=BillingApp_Setup
+SetupIconFile=runner\resources\app_icon.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

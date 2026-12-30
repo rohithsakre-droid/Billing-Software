@@ -6,7 +6,9 @@ import '../models/invoice.dart';
 import '../models/party_ledger.dart';
 
 class LedgerScreen extends StatefulWidget {
-  const LedgerScreen({super.key});
+  final int refreshTick;
+
+  const LedgerScreen({super.key, this.refreshTick = 0});
 
   @override
   State<LedgerScreen> createState() => _LedgerScreenState();
@@ -34,13 +36,21 @@ class _LedgerScreenState extends State<LedgerScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant LedgerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshTick != oldWidget.refreshTick) {
+      _loadData(silent: true);
+    }
+  }
+
+  @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _loadData() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadData({bool silent = false}) async {
+    if (!silent) setState(() => _isLoading = true);
     final parties = await DBHelper.getAllParties();
     final customers = await DBHelper.getAllCustomers();
     final invoices = await DBHelper.getAllInvoices();

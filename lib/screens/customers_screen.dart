@@ -4,7 +4,9 @@ import '../models/customer.dart';
 import 'billing_screen.dart' show kIndianStates;
 
 class CustomersScreen extends StatefulWidget {
-  const CustomersScreen({super.key});
+  final int refreshTick;
+
+  const CustomersScreen({super.key, this.refreshTick = 0});
 
   @override
   State<CustomersScreen> createState() => _CustomersScreenState();
@@ -22,13 +24,21 @@ class _CustomersScreenState extends State<CustomersScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant CustomersScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshTick != oldWidget.refreshTick) {
+      _loadCustomers(silent: true);
+    }
+  }
+
+  @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _loadCustomers() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadCustomers({bool silent = false}) async {
+    if (!silent) setState(() => _isLoading = true);
     final list = await DBHelper.getAllCustomers();
     if (mounted) {
       setState(() {

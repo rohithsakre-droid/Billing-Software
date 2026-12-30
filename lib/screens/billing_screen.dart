@@ -152,8 +152,13 @@ class LineItemEditor {
 
 class BillingScreen extends StatefulWidget {
   final Invoice? initialInvoice;
+  final int refreshTick;
 
-  const BillingScreen({super.key, this.initialInvoice});
+  const BillingScreen({
+    super.key,
+    this.initialInvoice,
+    this.refreshTick = 0,
+  });
 
   @override
   State<BillingScreen> createState() => _BillingScreenState();
@@ -198,6 +203,27 @@ class _BillingScreenState extends State<BillingScreen> {
   void initState() {
     super.initState();
     _loadInitialData();
+  }
+
+  @override
+  void didUpdateWidget(covariant BillingScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshTick != oldWidget.refreshTick) {
+      _refreshCatalogsAndSettings();
+    }
+  }
+
+  Future<void> _refreshCatalogsAndSettings() async {
+    final settings = await DBHelper.getCompanySettings();
+    final products = await DBHelper.getAllProducts();
+    final customers = await DBHelper.getAllCustomers();
+    if (mounted) {
+      setState(() {
+        _companySettings = settings;
+        _catalogProducts = products;
+        _catalogCustomers = customers;
+      });
+    }
   }
 
   Future<void> _loadInitialData() async {
@@ -680,6 +706,7 @@ class _BillingScreenState extends State<BillingScreen> {
     _customerAddressCtrl.dispose();
     _customerPhoneCtrl.dispose();
     _customerGstinCtrl.dispose();
+    _termsCtrl.dispose();
     _clearEditors();
     super.dispose();
   }

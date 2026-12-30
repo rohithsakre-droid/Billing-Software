@@ -75,6 +75,7 @@ class MainHomeScreen extends StatefulWidget {
 class _MainHomeScreenState extends State<MainHomeScreen> {
   int _selectedIndex = 0;
   Invoice? _invoiceToEdit;
+  final List<int> _tabRefreshTicks = [0, 0, 0, 0, 0, 0];
 
   void _onSelectInvoiceToEdit(Invoice invoice) {
     setState(() {
@@ -87,15 +88,17 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
   Widget build(BuildContext context) {
     final List<Widget> pages = [
       BillingScreen(
-        key: ValueKey(_invoiceToEdit?.id ?? 'new_${DateTime.now().millisecondsSinceEpoch}'),
+        key: ValueKey(_invoiceToEdit?.id ?? 'new_invoice'),
         initialInvoice: _invoiceToEdit,
+        refreshTick: _tabRefreshTicks[0],
       ),
       HistoryScreen(
         onSelectInvoice: _onSelectInvoiceToEdit,
+        refreshTick: _tabRefreshTicks[1],
       ),
-      const ProductsScreen(),
-      const CustomersScreen(),
-      const LedgerScreen(),
+      ProductsScreen(refreshTick: _tabRefreshTicks[2]),
+      CustomersScreen(refreshTick: _tabRefreshTicks[3]),
+      LedgerScreen(refreshTick: _tabRefreshTicks[4]),
       const SettingsScreen(),
     ];
 
@@ -110,6 +113,7 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
                 if (idx != 0) {
                   _invoiceToEdit = null;
                 }
+                _tabRefreshTicks[idx]++;
                 _selectedIndex = idx;
               });
             },

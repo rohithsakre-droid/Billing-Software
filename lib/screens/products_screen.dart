@@ -5,7 +5,9 @@ import '../models/product.dart';
 import '../widgets/gst_rate_field.dart';
 
 class ProductsScreen extends StatefulWidget {
-  const ProductsScreen({super.key});
+  final int refreshTick;
+
+  const ProductsScreen({super.key, this.refreshTick = 0});
 
   @override
   State<ProductsScreen> createState() => _ProductsScreenState();
@@ -28,13 +30,21 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant ProductsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshTick != oldWidget.refreshTick) {
+      _loadProducts(silent: true);
+    }
+  }
+
+  @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _loadProducts() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadProducts({bool silent = false}) async {
+    if (!silent) setState(() => _isLoading = true);
     final list = await DBHelper.getAllProducts();
     if (mounted) {
       setState(() {

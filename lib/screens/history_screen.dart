@@ -7,8 +7,13 @@ import 'invoice_preview_dialog.dart';
 
 class HistoryScreen extends StatefulWidget {
   final Function(Invoice invoice)? onSelectInvoice;
+  final int refreshTick;
 
-  const HistoryScreen({super.key, this.onSelectInvoice});
+  const HistoryScreen({
+    super.key,
+    this.onSelectInvoice,
+    this.refreshTick = 0,
+  });
 
   @override
   State<HistoryScreen> createState() => _HistoryScreenState();
@@ -32,13 +37,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant HistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.refreshTick != oldWidget.refreshTick) {
+      _loadInvoices(silent: true);
+    }
+  }
+
+  @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _loadInvoices() async {
-    setState(() => _isLoading = true);
+  Future<void> _loadInvoices({bool silent = false}) async {
+    if (!silent) setState(() => _isLoading = true);
     final list = await DBHelper.getAllInvoices(searchQuery: _searchCtrl.text);
     if (mounted) {
       setState(() {

@@ -54,7 +54,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Invoice'),
         content: Text(
-          'Are you sure you want to delete Tax Invoice #${inv.invoiceNumber} for ${inv.customerName}?',
+          'Are you sure you want to delete ${inv.docType} #${inv.invoiceNumber} for ${inv.customerName}?',
         ),
         actions: [
           TextButton(
@@ -273,12 +273,30 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                         fontSize: 15,
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                    Chip(
-                                      label: Text(inv.date),
-                                      visualDensity: VisualDensity.compact,
-                                      padding: EdgeInsets.zero,
-                                    ),
+                                      const SizedBox(width: 8),
+                                      Chip(
+                                        label: Text(
+                                          inv.docType,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: inv.isEstimate
+                                                ? Colors.deepOrange.shade800
+                                                : Colors.indigo.shade800,
+                                          ),
+                                        ),
+                                        backgroundColor: inv.isEstimate
+                                            ? Colors.orange.shade50
+                                            : Colors.indigo.shade50,
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Chip(
+                                        label: Text(inv.date),
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                      ),
                                   ],
                                 ),
                                 subtitle: Text(
@@ -319,12 +337,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                     ),
                                     const SizedBox(width: 4),
                                     IconButton(
-                                      icon: const Icon(Icons.download,
+                                      icon: const Icon(Icons.save_alt,
                                           color: Colors.teal),
-                                      tooltip: 'Save PDF to Downloads',
+                                      tooltip: 'Save PDF As... (Browse Location)',
                                       onPressed: () async {
-                                        final path = await PdfService.exportPdfToDownloads(inv);
-                                        if (context.mounted) {
+                                        final path = await PdfService.savePdfAs(inv);
+                                        if (path != null && context.mounted) {
                                           ScaffoldMessenger.of(context).showSnackBar(
                                             SnackBar(
                                               content: Text('Saved PDF to:\n$path'),

@@ -399,15 +399,72 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               label: Text('Desktop Folder'),
                               icon: Icon(Icons.desktop_windows),
                             ),
+                            ButtonSegment(
+                              value: 'Custom',
+                              label: Text('Custom Folder'),
+                              icon: Icon(Icons.folder_open),
+                            ),
                           ],
-                          selected: {_defaultSaveLocation},
-                          onSelectionChanged: (set) {
-                            if (set.isNotEmpty) {
-                              setState(() => _defaultSaveLocation = set.first);
+                          selected: {
+                            (_defaultSaveLocation == 'Downloads' ||
+                                    _defaultSaveLocation == 'Desktop')
+                                ? _defaultSaveLocation
+                                : 'Custom',
+                          },
+                          onSelectionChanged: (set) async {
+                            if (set.isEmpty) return;
+                            final choice = set.first;
+                            if (choice == 'Custom') {
+                              final dirPath = await getDirectoryPath(
+                                confirmButtonText: 'Select Folder',
+                              );
+                              if (dirPath != null && mounted) {
+                                setState(() => _defaultSaveLocation = dirPath);
+                              }
+                            } else {
+                              setState(() => _defaultSaveLocation = choice);
                             }
                           },
                         ),
                       ),
+                      if (_defaultSaveLocation != 'Downloads' &&
+                          _defaultSaveLocation != 'Desktop') ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.grey.shade100,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.grey.shade300),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.folder, size: 18, color: Colors.teal),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _defaultSaveLocation,
+                                  style: const TextStyle(fontSize: 13),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              TextButton.icon(
+                                icon: const Icon(Icons.edit, size: 16),
+                                label: const Text('Browse...'),
+                                onPressed: () async {
+                                  final dirPath = await getDirectoryPath(
+                                    confirmButtonText: 'Select Folder',
+                                  );
+                                  if (dirPath != null && mounted) {
+                                    setState(() => _defaultSaveLocation = dirPath);
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

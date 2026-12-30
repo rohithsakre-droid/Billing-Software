@@ -6,6 +6,7 @@ import 'models/invoice.dart';
 import 'screens/billing_screen.dart';
 import 'screens/customers_screen.dart';
 import 'screens/history_screen.dart';
+import 'screens/ledger_screen.dart';
 import 'screens/products_screen.dart';
 import 'screens/settings_screen.dart';
 
@@ -27,7 +28,7 @@ class BillingApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Tax Invoice & Billing Software',
+      title: 'Infobyte Billing Systems',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
@@ -50,6 +51,12 @@ class BillingApp extends StatelessWidget {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
             side: BorderSide(color: Colors.grey.shade200),
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          hintStyle: TextStyle(
+            color: Colors.grey.shade400,
+            fontWeight: FontWeight.normal,
           ),
         ),
       ),
@@ -88,6 +95,7 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
       ),
       const ProductsScreen(),
       const CustomersScreen(),
+      const LedgerScreen(),
       const SettingsScreen(),
     ];
 
@@ -110,16 +118,13 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
               padding: const EdgeInsets.symmetric(vertical: 20),
               child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E3A8A),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(
-                      Icons.receipt_long,
-                      color: Colors.white,
-                      size: 24,
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.asset(
+                      'assets/images/app_logo.png',
+                      width: 40,
+                      height: 40,
+                      fit: BoxFit.cover,
                     ),
                   ),
                   if (MediaQuery.of(context).size.width > 1100) ...[
@@ -136,7 +141,7 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
                           ),
                         ),
                         Text(
-                          'Billing System',
+                          'Billing Systems',
                           style: TextStyle(fontSize: 11, color: Colors.grey),
                         ),
                       ],
@@ -165,6 +170,12 @@ class _MainHomeScreenState extends State<MainHomeScreen> {
                 icon: Icon(Icons.people_outline),
                 selectedIcon: Icon(Icons.people, color: Color(0xFF1E3A8A)),
                 label: Text('Customers Catalog'),
+              ),
+              NavigationRailDestination(
+                icon: Icon(Icons.account_balance_wallet_outlined),
+                selectedIcon:
+                    Icon(Icons.account_balance_wallet, color: Color(0xFF1E3A8A)),
+                label: Text('Khata / Ledger'),
               ),
               NavigationRailDestination(
                 icon: Icon(Icons.settings_outlined),

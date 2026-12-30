@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
@@ -28,7 +29,14 @@ class PdfService {
   static Uint8List? _cachedDefaultSignature;
 
   static Future<Directory> getTargetSaveDirectory([String target = 'Downloads']) async {
-    if (target.toLowerCase() == 'desktop') {
+    final lower = target.toLowerCase();
+    if (lower != 'downloads' && lower != 'desktop' && target.trim().isNotEmpty) {
+      try {
+        final customDir = Directory(target);
+        if (customDir.existsSync()) return customDir;
+      } catch (_) {}
+    }
+    if (lower == 'desktop') {
       try {
         final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
         if (home != null) {
@@ -51,6 +59,12 @@ class PdfService {
     return await getApplicationDocumentsDirectory();
   }
 
+  static String suggestedPdfFileName(Invoice invoice) {
+    final prefix = invoice.isEstimate ? 'Estimate' : 'Tax_Invoice';
+    final safeNum = invoice.invoiceNumber.replaceAll(RegExp(r'[^\w\.-]'), '_');
+    return '${prefix}_$safeNum.pdf';
+  }
+
   static Future<String> exportPdf(
     Invoice invoice, {
     String? targetLocation,
@@ -60,9 +74,30 @@ class PdfService {
     final loc = targetLocation ?? invoice.companySettings.defaultSaveLocation;
     final dir = await getTargetSaveDirectory(loc);
 
-    final safeNum = invoice.invoiceNumber.replaceAll(RegExp(r'[^\w\.-]'), '_');
-    final filePath = p.join(dir.path, 'Tax_Invoice_$safeNum.pdf');
+    final filePath = p.join(dir.path, suggestedPdfFileName(invoice));
     final file = File(filePath);
+    await file.writeAsBytes(bytes);
+    return file.path;
+  }
+
+  static Future<String?> savePdfAs(
+    Invoice invoice, {
+    PdfLayoutConfig? layout,
+  }) async {
+    final FileSaveLocation? location = await getSaveLocation(
+      suggestedName: suggestedPdfFileName(invoice),
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'PDF Documents', extensions: ['pdf']),
+      ],
+    );
+    if (location == null) return null;
+
+    String targetPath = location.path;
+    if (!targetPath.toLowerCase().endsWith('.pdf')) {
+      targetPath = '$targetPath.pdf';
+    }
+    final bytes = await generateInvoicePdf(invoice, layout: layout);
+    final file = File(targetPath);
     await file.writeAsBytes(bytes);
     return file.path;
   }
@@ -166,7 +201,7 @@ class PdfService {
             : 'infobyteblr@sbi',
         'pn': invoice.companySettings.name,
         'tr': invoice.invoiceNumber,
-        'tn': 'Tax Invoice ${invoice.invoiceNumber}',
+        'tn': '${invoice.docType} ${invoice.invoiceNumber}',
         'am': invoice.grandTotal.toStringAsFixed(2),
         'cu': 'INR',
       },
@@ -189,12 +224,12 @@ class PdfService {
           return pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
-              // 1. Header Title: "Tax Invoice"
+              // 1. Header Title: "Tax Invoice" or "Estimate"
               pw.Container(
                 alignment: pw.Alignment.center,
                 padding: const pw.EdgeInsets.only(bottom: 12),
                 child: pw.Text(
-                  'Tax Invoice',
+                  invoice.docType,
                   style: pw.TextStyle(
                     fontSize: 22,
                     fontWeight: pw.FontWeight.bold,
@@ -465,7 +500,7 @@ class PdfService {
                                   border: pw.Border(bottom: borderSide),
                                 ),
                                 child: pw.Text(
-                                  'Invoice Details:',
+                                  invoice.isEstimate ? 'Estimate Details:' : 'Invoice Details:',
                                   style: pw.TextStyle(
                                     fontSize: 9.5,
                                     fontWeight: pw.FontWeight.bold,
@@ -481,7 +516,7 @@ class PdfService {
                                   children: [
                                     pw.RichText(
                                       text: pw.TextSpan(
-                                        text: 'No: ',
+                                        text: invoice.isEstimate ? 'Estimate No: ' : 'Invoice No: ',
                                         style: const pw.TextStyle(
                                           fontSize: 8.5,
                                         ),
@@ -736,7 +771,7 @@ class PdfService {
                               ),
                               alignment: pw.Alignment.centerRight,
                               child: pw.Text(
-                                _formatCurrency(invoice.grandTotal),
+                                _formatCurrency(invoice.subtotal),
                                 style: pw.TextStyle(
                                   fontWeight: pw.FontWeight.bold,
                                   fontSize: 8.5,
@@ -825,6 +860,36 @@ class PdfService {
                                 ),
                               ),
 
+                              if (invoice.roundOffEnabled) ...[
+                                // Round Off
+                                pw.Padding(
+                                  padding: const pw.EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  child: pw.Row(
+                                    mainAxisAlignment:
+                                        pw.MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      pw.Text(
+                                        'Round Off',
+                                        style: const pw.TextStyle(fontSize: 8.5),
+                                      ),
+                                      pw.Text(':', style: const pw.TextStyle(fontSize: 8.5)),
+                                      pw.Text(
+                                        '${invoice.roundOffAmount > 0 ? '+' : (invoice.roundOffAmount < 0 ? '-' : '')}${_formatCurrency(invoice.roundOffAmount.abs())}',
+                                        style: const pw.TextStyle(fontSize: 8.5),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                pw.Container(
+                                  decoration: pw.BoxDecoration(
+                                    border: pw.Border(top: borderSide),
+                                  ),
+                                ),
+                              ],
+
                               // Total
                               pw.Padding(
                                 padding: const pw.EdgeInsets.symmetric(
@@ -868,7 +933,9 @@ class PdfService {
                                       pw.CrossAxisAlignment.start,
                                   children: [
                                     pw.Text(
-                                      'Invoice Amount In Words :',
+                                      invoice.isEstimate
+                                          ? 'Estimate Amount In Words :'
+                                          : 'Invoice Amount In Words :',
                                       style: pw.TextStyle(
                                         fontSize: 8,
                                         fontWeight: pw.FontWeight.bold,
@@ -918,7 +985,9 @@ class PdfService {
                           ),
                           pw.SizedBox(height: 2),
                           pw.Text(
-                            invoice.companySettings.terms,
+                            invoice.terms.isNotEmpty
+                                ? invoice.terms
+                                : invoice.companySettings.terms,
                             style: const pw.TextStyle(fontSize: 8),
                           ),
                         ],
@@ -1134,37 +1203,11 @@ class PdfService {
                                         ),
                                 ),
                                 pw.SizedBox(height: 3),
-                                pw.Row(
-                                  mainAxisAlignment: pw.MainAxisAlignment.center,
-                                  children: [
-                                    pw.Text(
-                                      'Authorized ',
-                                      style: const pw.TextStyle(fontSize: 8.5),
-                                    ),
-                                    pw.Container(
-                                      padding: const pw.EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                        vertical: 1,
-                                      ),
-                                      decoration: pw.BoxDecoration(
-                                        color: PdfColor.fromInt(0xFFE6F4EA),
-                                        borderRadius:
-                                            pw.BorderRadius.circular(2),
-                                        border: pw.Border.all(
-                                          color: PdfColor.fromInt(0xFF34A853),
-                                          width: 0.5,
-                                        ),
-                                      ),
-                                      child: pw.Text(
-                                        'Signatory',
-                                        style: pw.TextStyle(
-                                          fontSize: 8.5,
-                                          fontWeight: pw.FontWeight.bold,
-                                          color: PdfColor.fromInt(0xFF1E8E3E),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                pw.Text(
+                                  invoice.companySettings.signatoryTitle.isNotEmpty
+                                      ? invoice.companySettings.signatoryTitle
+                                      : 'Authorized Signatory',
+                                  style: const pw.TextStyle(fontSize: 8.5),
                                 ),
                               ],
                             ),

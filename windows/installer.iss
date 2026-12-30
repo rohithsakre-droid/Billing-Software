@@ -1,4 +1,4 @@
-#define MyAppName "INFOBYTE Billing Software"
+#define MyAppName "Infobyte Billing Systems"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "INFOBYTE"
 #define MyAppExeName "billing_app.exe"

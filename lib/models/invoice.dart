@@ -109,8 +109,12 @@ class TaxSummaryRow {
 }
 
 class Invoice {
+  static const String typeTaxInvoice = 'Tax Invoice';
+  static const String typeEstimate = 'Estimate';
+
   final int? id;
   final String invoiceNumber;
+  final String docType; // 'Tax Invoice' or 'Estimate'
   final String date;
   final String placeOfSupply;
   final String customerName;
@@ -122,10 +126,13 @@ class Invoice {
   final CompanySettings companySettings;
   final String createdAt;
   final bool? isInterStateOverride;
+  final bool roundOffEnabled;
+  final String terms;
 
   Invoice({
     this.id,
     required this.invoiceNumber,
+    this.docType = typeTaxInvoice,
     required this.date,
     required this.placeOfSupply,
     required this.customerName,
@@ -137,15 +144,26 @@ class Invoice {
     this.companySettings = const CompanySettings(),
     String? createdAt,
     this.isInterStateOverride,
+    this.roundOffEnabled = true,
+    this.terms = '',
   }) : createdAt = createdAt ?? DateTime.now().toIso8601String();
+
+  bool get isEstimate => docType == typeEstimate;
 
   double get totalQuantity => items.fold(0.0, (sum, item) => sum + item.quantity);
   double get taxableSubtotal => items.fold(0.0, (sum, item) => sum + item.taxableAmount);
   double get totalTax => items.fold(0.0, (sum, item) => sum + item.gstAmount);
-  double get grandTotal => items.fold(0.0, (sum, item) => sum + item.totalAmount);
 
-  // Subtotal in invoice template displays the sum of item gross amounts (or grandTotal)
-  double get subtotal => grandTotal;
+  // Subtotal before round-off (sum of item gross amounts)
+  double get subtotal => items.fold(0.0, (sum, item) => sum + item.totalAmount);
+
+  double get roundOffAmount {
+    if (!roundOffEnabled) return 0.0;
+    final diff = subtotal.roundToDouble() - subtotal;
+    return diff.abs() < 0.005 ? 0.0 : diff;
+  }
+
+  double get grandTotal => roundOffEnabled ? subtotal.roundToDouble() : subtotal;
 
   String get amountInWords => NumberToWords.convert(grandTotal);
 
@@ -222,6 +240,7 @@ class Invoice {
     return {
       if (id != null) 'id': id,
       'invoice_number': invoiceNumber,
+      'doc_type': docType,
       'date': date,
       'place_of_supply': placeOfSupply,
       'customer_name': customerName,
@@ -236,6 +255,8 @@ class Invoice {
       'amount_in_words': amountInWords,
       'created_at': createdAt,
       'is_inter_state': isInterState ? 1 : 0,
+      'round_off_enabled': roundOffEnabled ? 1 : 0,
+      'terms': terms,
     };
   }
 
@@ -245,9 +266,11 @@ class Invoice {
     CompanySettings companySettings = const CompanySettings(),
   }) {
     final rawInterState = map['is_inter_state'] as int?;
+    final rawRoundOff = map['round_off_enabled'] as int?;
     return Invoice(
       id: map['id'] as int?,
       invoiceNumber: map['invoice_number'] as String? ?? '',
+      docType: map['doc_type'] as String? ?? typeTaxInvoice,
       date: map['date'] as String? ?? '',
       placeOfSupply: map['place_of_supply'] as String? ?? '',
       customerName: map['customer_name'] as String? ?? '',
@@ -259,6 +282,8 @@ class Invoice {
       companySettings: companySettings,
       createdAt: map['created_at'] as String?,
       isInterStateOverride: rawInterState != null ? rawInterState == 1 : null,
+      roundOffEnabled: rawRoundOff != null ? rawRoundOff == 1 : true,
+      terms: map['terms'] as String? ?? '',
     );
   }
 }

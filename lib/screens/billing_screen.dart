@@ -58,7 +58,10 @@ class LineItemEditor {
   final TextEditingController qtyCtrl;
   final TextEditingController unitCtrl;
   final TextEditingController priceCtrl;
+  final TextEditingController totalCtrl;
   double gstRate;
+  bool _isSyncing = false;
+  bool lastEditedTotal = false;
 
   LineItemEditor({
     String name = '',
@@ -73,7 +76,54 @@ class LineItemEditor {
         hsnCtrl = TextEditingController(text: hsn),
         qtyCtrl = TextEditingController(text: qty),
         unitCtrl = TextEditingController(text: unit),
-        priceCtrl = TextEditingController(text: price);
+        priceCtrl = TextEditingController(text: price),
+        totalCtrl = TextEditingController(
+          text: _computeInitialTotal(qty, price, gstRate),
+        );
+
+  static String _computeInitialTotal(String qty, String price, double gstRate) {
+    final q = double.tryParse(qty.trim());
+    final p = double.tryParse(price.trim());
+    if (q == null || p == null) return '';
+    return (q * p * (1.0 + gstRate / 100.0)).toStringAsFixed(2);
+  }
+
+  void syncTotalFromPrice() {
+    if (_isSyncing) return;
+    _isSyncing = true;
+    try {
+      final q = double.tryParse(qtyCtrl.text.trim()) ?? 0.0;
+      final p = double.tryParse(priceCtrl.text.trim());
+      if (p == null) {
+        totalCtrl.text = '';
+      } else {
+        final total = q * p * (1.0 + gstRate / 100.0);
+        totalCtrl.text = total.toStringAsFixed(2);
+      }
+    } finally {
+      _isSyncing = false;
+    }
+  }
+
+  void syncPriceFromTotal() {
+    if (_isSyncing) return;
+    _isSyncing = true;
+    try {
+      final q = double.tryParse(qtyCtrl.text.trim()) ?? 0.0;
+      final t = double.tryParse(totalCtrl.text.trim());
+      if (t == null) {
+        priceCtrl.text = '';
+      } else if (q > 0) {
+        final divisor = q * (1.0 + gstRate / 100.0);
+        if (divisor > 0) {
+          final rate = t / divisor;
+          priceCtrl.text = rate.toStringAsFixed(2);
+        }
+      }
+    } finally {
+      _isSyncing = false;
+    }
+  }
 
   InvoiceItem toInvoiceItem() {
     final q = double.tryParse(qtyCtrl.text.trim()) ?? 1.0;
@@ -96,6 +146,7 @@ class LineItemEditor {
     qtyCtrl.dispose();
     unitCtrl.dispose();
     priceCtrl.dispose();
+    totalCtrl.dispose();
   }
 }
 
@@ -112,6 +163,7 @@ class _BillingScreenState extends State<BillingScreen> {
   final _formKey = GlobalKey<FormState>();
 
   int? _editingInvoiceId;
+  String _docType = Invoice.typeTaxInvoice;
   final _invoiceNoCtrl = TextEditingController();
   final _dateCtrl = TextEditingController();
   String _placeOfSupply = '29-Karnataka';
@@ -120,6 +172,7 @@ class _BillingScreenState extends State<BillingScreen> {
   final _customerAddressCtrl = TextEditingController();
   final _customerPhoneCtrl = TextEditingController();
   final _customerGstinCtrl = TextEditingController();
+  final _termsCtrl = TextEditingController();
   String _customerState = '29-Karnataka';
 
   final List<LineItemEditor> _itemEditors = [];
@@ -127,6 +180,7 @@ class _BillingScreenState extends State<BillingScreen> {
   List<Product> _catalogProducts = [];
   List<Customer> _catalogCustomers = [];
   bool _isInterState = false;
+  bool _roundOffEnabled = true;
 
   bool _showLivePreview = true;
   bool _showLayoutControls = false;
@@ -171,6 +225,8 @@ class _BillingScreenState extends State<BillingScreen> {
     _clearEditors();
     setState(() {
       _editingInvoiceId = inv.id;
+      _docType = inv.docType;
+      _roundOffEnabled = inv.roundOffEnabled;
       _invoiceNoCtrl.text = inv.invoiceNumber;
       _dateCtrl.text = inv.date;
       _placeOfSupply =
@@ -181,6 +237,7 @@ class _BillingScreenState extends State<BillingScreen> {
       _customerAddressCtrl.text = inv.customerAddress;
       _customerPhoneCtrl.text = inv.customerPhone;
       _customerGstinCtrl.text = inv.customerGstin;
+      _termsCtrl.text = inv.terms.isNotEmpty ? inv.terms : _companySettings.terms;
       _customerState =
           kIndianStates.contains(inv.customerState)
               ? inv.customerState
@@ -209,6 +266,8 @@ class _BillingScreenState extends State<BillingScreen> {
     _clearEditors();
     setState(() {
       _editingInvoiceId = null;
+      _docType = Invoice.typeTaxInvoice;
+      _roundOffEnabled = true;
       _invoiceNoCtrl.text = '512';
       _dateCtrl.text = '23-11-2026';
       _placeOfSupply = '29-Karnataka';
@@ -218,6 +277,7 @@ class _BillingScreenState extends State<BillingScreen> {
           '7TH BLOCK No.278Y 1ST MAIN BSK III STAGE BANGALORE';
       _customerPhoneCtrl.text = '9844003980';
       _customerGstinCtrl.text = '29AAPCS0531E1ZD';
+      _termsCtrl.text = _companySettings.terms;
       _customerState = '29-Karnataka';
 
       final item1 = LineItemEditor(
@@ -246,13 +306,14 @@ class _BillingScreenState extends State<BillingScreen> {
   }
 
   Future<void> _startNewInvoice() async {
-    final nextNo = await DBHelper.getNextInvoiceNumber();
+    final nextNo = await DBHelper.getNextDocumentNumber(_docType);
     final now = DateTime.now();
     final dateStr = DateFormat('dd-MM-yyyy').format(now);
 
     _clearEditors();
     setState(() {
       _editingInvoiceId = null;
+      _roundOffEnabled = true;
       _invoiceNoCtrl.text = nextNo;
       _dateCtrl.text = dateStr;
       _placeOfSupply = '29-Karnataka';
@@ -260,6 +321,7 @@ class _BillingScreenState extends State<BillingScreen> {
       _customerAddressCtrl.clear();
       _customerPhoneCtrl.clear();
       _customerGstinCtrl.clear();
+      _termsCtrl.text = _companySettings.terms;
       _customerState = '29-Karnataka';
       _isInterState = false;
 
@@ -278,6 +340,16 @@ class _BillingScreenState extends State<BillingScreen> {
 
   void _onFieldChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _autofillIfEmpty(TextEditingController ctrl, String example) {
+    if (ctrl.text.trim().isEmpty) {
+      ctrl.text = example;
+      ctrl.selection = TextSelection.fromPosition(
+        TextPosition(offset: ctrl.text.length),
+      );
+      setState(() {});
+    }
   }
 
   void _clearEditors() {
@@ -315,12 +387,26 @@ class _BillingScreenState extends State<BillingScreen> {
     setState(() {});
   }
 
+  Future<void> _onDocTypeChanged(String newType) async {
+    if (newType == _docType) return;
+    setState(() => _docType = newType);
+    if (_editingInvoiceId == null) {
+      final nextNo = await DBHelper.getNextDocumentNumber(newType);
+      if (mounted) {
+        setState(() {
+          _invoiceNoCtrl.text = nextNo;
+        });
+      }
+    }
+  }
+
   Invoice _buildInvoiceObject() {
     final items = _itemEditors.map((e) => e.toInvoiceItem()).toList();
     return Invoice(
       id: _editingInvoiceId,
+      docType: _docType,
       invoiceNumber: _invoiceNoCtrl.text.trim().isEmpty
-          ? '512'
+          ? (_docType == Invoice.typeEstimate ? '1' : '512')
           : _invoiceNoCtrl.text.trim(),
       date: _dateCtrl.text.trim().isEmpty
           ? DateFormat('dd-MM-yyyy').format(DateTime.now())
@@ -340,6 +426,8 @@ class _BillingScreenState extends State<BillingScreen> {
         pdfColWidths: _layoutConfig.encodeColWidths(),
       ),
       isInterStateOverride: _isInterState,
+      roundOffEnabled: _roundOffEnabled,
+      terms: _termsCtrl.text.trim(),
     );
   }
 
@@ -383,8 +471,8 @@ class _BillingScreenState extends State<BillingScreen> {
           SnackBar(
             content: Text(
               savedPdfPath != null
-                  ? 'Invoice #${inv.invoiceNumber} saved & PDF created in $targetLoc:\n$savedPdfPath'
-                  : 'Invoice #${inv.invoiceNumber} saved to database!',
+                  ? '${inv.docType} #${inv.invoiceNumber} saved & PDF created in $targetLoc:\n$savedPdfPath'
+                  : '${inv.docType} #${inv.invoiceNumber} saved to database!',
             ),
             backgroundColor: Colors.teal.shade800,
             duration: const Duration(seconds: 5),
@@ -609,8 +697,8 @@ class _BillingScreenState extends State<BillingScreen> {
           appBar: AppBar(
             title: Text(
               _editingInvoiceId != null
-                  ? 'Editing Invoice #${currentInvoice.invoiceNumber}'
-                  : 'Create Tax Invoice',
+                  ? 'Editing ${currentInvoice.docType} #${currentInvoice.invoiceNumber}'
+                  : 'Create ${currentInvoice.docType}',
             ),
             actions: [
               if (!isNarrow) ...[
@@ -622,7 +710,7 @@ class _BillingScreenState extends State<BillingScreen> {
                 const SizedBox(width: 8),
                 TextButton.icon(
                   icon: const Icon(Icons.add_circle_outline),
-                  label: const Text('New Invoice'),
+                  label: Text('New ${currentInvoice.isEstimate ? 'Estimate' : 'Invoice'}'),
                   onPressed: _startNewInvoice,
                 ),
                 const SizedBox(width: 8),
@@ -634,7 +722,7 @@ class _BillingScreenState extends State<BillingScreen> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.add_circle_outline),
-                  tooltip: 'New Invoice',
+                  tooltip: 'New ${currentInvoice.isEstimate ? 'Estimate' : 'Invoice'}',
                   onPressed: _startNewInvoice,
                 ),
               ],
@@ -665,17 +753,17 @@ class _BillingScreenState extends State<BillingScreen> {
               ),
               const SizedBox(width: 4),
               IconButton(
-                icon: const Icon(Icons.download, color: Colors.teal),
-                tooltip: 'Save PDF to Downloads',
+                icon: const Icon(Icons.save_alt, color: Colors.teal),
+                tooltip: 'Save PDF As... (Browse Location)',
                 onPressed: () async {
-                  final path = await PdfService.exportPdfToDownloads(
+                  final path = await PdfService.savePdfAs(
                     currentInvoice,
                     layout: _layoutConfig,
                   );
-                  if (context.mounted) {
+                  if (path != null && context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('Tax Invoice saved to Downloads:\n$path'),
+                        content: Text('${currentInvoice.docType} PDF saved to:\n$path'),
                         backgroundColor: Colors.teal.shade800,
                         duration: const Duration(seconds: 4),
                       ),
@@ -728,6 +816,10 @@ class _BillingScreenState extends State<BillingScreen> {
 
                         // Items Card
                         _buildItemsCard(),
+                        const SizedBox(height: 16),
+
+                        // Editable Terms & Conditions Card
+                        _buildTermsCard(),
                         const SizedBox(height: 16),
 
                         // Realtime Calculation Summary Card
@@ -841,7 +933,7 @@ class _BillingScreenState extends State<BillingScreen> {
                             dynamicLayout: false,
                             maxPageWidth: 650,
                             pdfFileName:
-                                'Tax_Invoice_${currentInvoice.invoiceNumber}.pdf',
+                                PdfService.suggestedPdfFileName(currentInvoice),
                           ),
                         ),
                       ],
@@ -1082,6 +1174,7 @@ class _BillingScreenState extends State<BillingScreen> {
   }
 
   Widget _buildMetaCard() {
+    final isEstimate = _docType == Invoice.typeEstimate;
     return Card(
       elevation: 1,
       child: Padding(
@@ -1089,9 +1182,42 @@ class _BillingScreenState extends State<BillingScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Invoice Header & Place of Supply',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  Text(
+                    isEstimate
+                        ? 'Estimate Header & Place of Supply'
+                        : 'Invoice Header & Place of Supply',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  ),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(
+                        value: Invoice.typeTaxInvoice,
+                        label: Text('Tax Invoice'),
+                        icon: Icon(Icons.receipt_long, size: 16),
+                      ),
+                      ButtonSegment(
+                        value: Invoice.typeEstimate,
+                        label: Text('Estimate'),
+                        icon: Icon(Icons.request_quote, size: 16),
+                      ),
+                    ],
+                    selected: {_docType},
+                    onSelectionChanged: (set) {
+                      if (set.isNotEmpty) {
+                        _onDocTypeChanged(set.first);
+                      }
+                    },
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 12),
             Row(
@@ -1100,10 +1226,10 @@ class _BillingScreenState extends State<BillingScreen> {
                   flex: 2,
                   child: TextFormField(
                     controller: _invoiceNoCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Invoice No. *',
-                      hintText: '512',
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: isEstimate ? 'Estimate No. *' : 'Invoice No. *',
+                      hintText: isEstimate ? '1' : '512',
+                      border: const OutlineInputBorder(),
                     ),
                     validator: (v) =>
                         v == null || v.trim().isEmpty ? 'Required' : null,
@@ -1236,6 +1362,10 @@ class _BillingScreenState extends State<BillingScreen> {
               validator: (v) =>
                   v == null || v.trim().isEmpty ? 'Required' : null,
               onChanged: (_) => setState(() {}),
+              onFieldSubmitted: (_) => _autofillIfEmpty(
+                _customerNameCtrl,
+                'SNAPTECH ANALYTICALS PVT LTD',
+              ),
             ),
             const SizedBox(height: 12),
             TextFormField(
@@ -1247,6 +1377,10 @@ class _BillingScreenState extends State<BillingScreen> {
                 border: OutlineInputBorder(),
               ),
               onChanged: (_) => setState(() {}),
+              onFieldSubmitted: (_) => _autofillIfEmpty(
+                _customerAddressCtrl,
+                '7TH BLOCK No.278Y 1ST MAIN BSK III STAGE BANGALORE',
+              ),
             ),
             const SizedBox(height: 12),
             Row(
@@ -1260,6 +1394,8 @@ class _BillingScreenState extends State<BillingScreen> {
                       border: OutlineInputBorder(),
                     ),
                     onChanged: (_) => setState(() {}),
+                    onFieldSubmitted: (_) =>
+                        _autofillIfEmpty(_customerPhoneCtrl, '9844003980'),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1272,6 +1408,10 @@ class _BillingScreenState extends State<BillingScreen> {
                       border: OutlineInputBorder(),
                     ),
                     onChanged: (_) => setState(() {}),
+                    onFieldSubmitted: (_) => _autofillIfEmpty(
+                      _customerGstinCtrl,
+                      '29AAPCS0531E1ZD',
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -1395,6 +1535,10 @@ class _BillingScreenState extends State<BillingScreen> {
                             validator: (v) => v == null || v.trim().isEmpty
                                 ? 'Required'
                                 : null,
+                            onFieldSubmitted: (_) => _autofillIfEmpty(
+                              editor.nameCtrl,
+                              'JM-SW-6000/72 VA',
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -1413,6 +1557,8 @@ class _BillingScreenState extends State<BillingScreen> {
                             validator: (v) => v == null || v.trim().isEmpty
                                 ? 'Required'
                                 : null,
+                            onFieldSubmitted: (_) =>
+                                _autofillIfEmpty(editor.hsnCtrl, '8504'),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -1435,6 +1581,15 @@ class _BillingScreenState extends State<BillingScreen> {
                             validator: (v) => v == null || v.trim().isEmpty
                                 ? 'Required'
                                 : null,
+                            onChanged: (_) {
+                              if (editor.lastEditedTotal &&
+                                  editor.totalCtrl.text.trim().isNotEmpty) {
+                                editor.syncPriceFromTotal();
+                              } else {
+                                editor.syncTotalFromPrice();
+                              }
+                              setState(() {});
+                            },
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -1465,13 +1620,14 @@ class _BillingScreenState extends State<BillingScreen> {
                     ),
                     const SizedBox(height: 8),
 
-                    // Second Row: Serial/Description, Price, GST % and Subtotals
+                    // Second Row: Serial/Description, Price, GST % and Total (supports reverse calc)
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const SizedBox(width: 34), // align with inputs above
                         // Serial No / Specs
                         Expanded(
-                          flex: 5,
+                          flex: 4,
                           child: TextFormField(
                             controller: editor.serialCtrl,
                             decoration: const InputDecoration(
@@ -1481,6 +1637,10 @@ class _BillingScreenState extends State<BillingScreen> {
                                   'e.g. Serial No.: HR20J2K04N00ESVP9Q',
                               border: OutlineInputBorder(),
                               isDense: true,
+                            ),
+                            onFieldSubmitted: (_) => _autofillIfEmpty(
+                              editor.serialCtrl,
+                              'Serial No.: HR20J2K04N00ESVP9Q',
                             ),
                           ),
                         ),
@@ -1504,55 +1664,70 @@ class _BillingScreenState extends State<BillingScreen> {
                             validator: (v) => v == null || v.trim().isEmpty
                                 ? 'Required'
                                 : null,
+                            onChanged: (_) {
+                              editor.lastEditedTotal = false;
+                              editor.syncTotalFromPrice();
+                              setState(() {});
+                            },
                           ),
                         ),
                         const SizedBox(width: 8),
 
                         // GST Rate (editable + preset dropdown)
                         Expanded(
-                          flex: 2,
+                          flex: 3,
                           child: GstRateField(
                             value: editor.gstRate,
                             isDense: true,
                             onChanged: (val) {
-                              setState(() => editor.gstRate = val);
+                              setState(() {
+                                editor.gstRate = val;
+                                if (editor.lastEditedTotal &&
+                                    editor.totalCtrl.text.trim().isNotEmpty) {
+                                  editor.syncPriceFromTotal();
+                                } else {
+                                  editor.syncTotalFromPrice();
+                                }
+                              });
                             },
                           ),
                         ),
                         const SizedBox(width: 8),
 
-                        // Calculated Line Total Display
+                        // Editable Line Total (Incl. GST) - reverse-calculates Price / Unit
                         Expanded(
                           flex: 3,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade50,
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: Colors.grey.shade300),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  _inr.format(total),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
-                                  ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              TextFormField(
+                                controller: editor.totalCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                  decimal: true,
                                 ),
-                                Text(
-                                  'Tax: ${_inr.format(gst)}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: Colors.grey.shade700,
-                                  ),
+                                decoration: const InputDecoration(
+                                  labelText: 'Total (Incl. GST)',
+                                  prefixText: '₹ ',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
                                 ),
-                              ],
-                            ),
+                                onChanged: (_) {
+                                  editor.lastEditedTotal = true;
+                                  editor.syncPriceFromTotal();
+                                  setState(() {});
+                                },
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Tax: ${_inr.format(gst)} (calc: ${_inr.format(total)})',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: Colors.grey.shade700,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -1560,6 +1735,40 @@ class _BillingScreenState extends State<BillingScreen> {
                   ],
                 );
               },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTermsCard() {
+    return Card(
+      elevation: 1,
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.description_outlined, size: 18),
+                SizedBox(width: 6),
+                Text(
+                  'Terms & Conditions',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _termsCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                hintText: 'Enter terms and conditions for this bill...',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (_) => setState(() {}),
             ),
           ],
         ),
@@ -1648,6 +1857,46 @@ class _BillingScreenState extends State<BillingScreen> {
                       Text(
                         _inr.format(inv.totalTax),
                         style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text('Sub Total (Before Round Off):'),
+                      Text(_inr.format(inv.subtotal)),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('Round Off to Nearest ₹:'),
+                          const SizedBox(width: 6),
+                          Transform.scale(
+                            scale: 0.8,
+                            child: Switch(
+                              value: _roundOffEnabled,
+                              onChanged: (val) {
+                                setState(() => _roundOffEnabled = val);
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        _roundOffEnabled
+                            ? '${inv.roundOffAmount > 0 ? '+' : (inv.roundOffAmount < 0 ? '-' : '')}${_inr.format(inv.roundOffAmount.abs())}'
+                            : 'Off',
+                        style: TextStyle(
+                          color: _roundOffEnabled
+                              ? Colors.grey.shade800
+                              : Colors.grey,
+                        ),
                       ),
                     ],
                   ),

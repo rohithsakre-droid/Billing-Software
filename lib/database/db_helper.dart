@@ -6,6 +6,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../models/company_settings.dart';
 import '../models/customer.dart';
 import '../models/invoice.dart';
+import '../models/party_ledger.dart';
 import '../models/product.dart';
 
 class DBHelper {
@@ -92,7 +93,8 @@ class DBHelper {
           await db.execute('''
             CREATE TABLE invoices (
               id INTEGER PRIMARY KEY AUTOINCREMENT,
-              invoice_number TEXT UNIQUE NOT NULL,
+              invoice_number TEXT NOT NULL,
+              doc_type TEXT NOT NULL DEFAULT 'Tax Invoice',
               date TEXT NOT NULL,
               place_of_supply TEXT NOT NULL,
               customer_name TEXT NOT NULL,
@@ -106,7 +108,10 @@ class DBHelper {
               grand_total REAL NOT NULL,
               amount_in_words TEXT NOT NULL,
               created_at TEXT NOT NULL,
-              is_inter_state INTEGER DEFAULT 0
+              is_inter_state INTEGER DEFAULT 0,
+              round_off_enabled INTEGER NOT NULL DEFAULT 1,
+              terms TEXT NOT NULL DEFAULT '',
+              UNIQUE (invoice_number, doc_type)
             )
           ''');
 
@@ -126,6 +131,30 @@ class DBHelper {
               gst_amount REAL NOT NULL,
               total_amount REAL NOT NULL,
               FOREIGN KEY (invoice_id) REFERENCES invoices (id) ON DELETE CASCADE
+            )
+          ''');
+
+          // Party Accounts (Vyapar-style Khata / Payables & Receivables)
+          await db.execute('''
+            CREATE TABLE party_accounts (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              name TEXT NOT NULL,
+              phone TEXT,
+              notes TEXT,
+              created_at TEXT NOT NULL
+            )
+          ''');
+
+          await db.execute('''
+            CREATE TABLE party_transactions (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              party_id INTEGER NOT NULL,
+              type TEXT NOT NULL,
+              amount REAL NOT NULL,
+              date TEXT NOT NULL,
+              note TEXT,
+              created_at TEXT NOT NULL,
+              FOREIGN KEY (party_id) REFERENCES party_accounts (id) ON DELETE CASCADE
             )
           ''');
 
@@ -265,6 +294,96 @@ class DBHelper {
           // Inter-state override column on invoices
           try {
             await db.execute('ALTER TABLE invoices ADD COLUMN is_inter_state INTEGER');
+          } catch (_) {}
+          // Document type ('Tax Invoice' or 'Estimate') and round-off flag
+          try {
+            await db.execute("ALTER TABLE invoices ADD COLUMN doc_type TEXT NOT NULL DEFAULT 'Tax Invoice'");
+          } catch (_) {}
+          try {
+            await db.execute('ALTER TABLE invoices ADD COLUMN round_off_enabled INTEGER NOT NULL DEFAULT 1');
+          } catch (_) {}
+          try {
+            await db.execute("ALTER TABLE invoices ADD COLUMN terms TEXT NOT NULL DEFAULT ''");
+          } catch (_) {}
+
+          // Party Accounts & Transactions (migration for existing DBs)
+          try {
+            await db.execute('''
+              CREATE TABLE IF NOT EXISTS party_accounts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                phone TEXT,
+                notes TEXT,
+                created_at TEXT NOT NULL
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE IF NOT EXISTS party_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                party_id INTEGER NOT NULL,
+                type TEXT NOT NULL,
+                amount REAL NOT NULL,
+                date TEXT NOT NULL,
+                note TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (party_id) REFERENCES party_accounts (id) ON DELETE CASCADE
+              )
+            ''');
+          } catch (_) {}
+
+          // Migrate old UNIQUE(invoice_number) constraint to UNIQUE(invoice_number, doc_type)
+          try {
+            final masterRows = await db.rawQuery(
+              "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'invoices'",
+            );
+            final tableSql = (masterRows.firstOrNull?['sql'] as String?) ?? '';
+            if (tableSql.contains('invoice_number TEXT UNIQUE')) {
+              await db.execute('PRAGMA foreign_keys = OFF');
+              await db.transaction((txn) async {
+                await txn.execute('''
+                  CREATE TABLE invoices_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    invoice_number TEXT NOT NULL,
+                    doc_type TEXT NOT NULL DEFAULT 'Tax Invoice',
+                    date TEXT NOT NULL,
+                    place_of_supply TEXT NOT NULL,
+                    customer_name TEXT NOT NULL,
+                    customer_address TEXT NOT NULL,
+                    customer_phone TEXT NOT NULL,
+                    customer_gstin TEXT NOT NULL,
+                    customer_state TEXT NOT NULL,
+                    subtotal REAL NOT NULL,
+                    taxable_subtotal REAL NOT NULL,
+                    tax_total REAL NOT NULL,
+                    grand_total REAL NOT NULL,
+                    amount_in_words TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    is_inter_state INTEGER DEFAULT 0,
+                    round_off_enabled INTEGER NOT NULL DEFAULT 1,
+                    UNIQUE (invoice_number, doc_type)
+                  )
+                ''');
+                await txn.execute('''
+                  INSERT INTO invoices_new (
+                    id, invoice_number, doc_type, date, place_of_supply,
+                    customer_name, customer_address, customer_phone, customer_gstin,
+                    customer_state, subtotal, taxable_subtotal, tax_total,
+                    grand_total, amount_in_words, created_at, is_inter_state,
+                    round_off_enabled
+                  )
+                  SELECT
+                    id, invoice_number, COALESCE(doc_type, 'Tax Invoice'), date, place_of_supply,
+                    customer_name, customer_address, customer_phone, customer_gstin,
+                    customer_state, subtotal, taxable_subtotal, tax_total,
+                    grand_total, amount_in_words, created_at, is_inter_state,
+                    COALESCE(round_off_enabled, 1)
+                  FROM invoices
+                ''');
+                await txn.execute('DROP TABLE invoices');
+                await txn.execute('ALTER TABLE invoices_new RENAME TO invoices');
+              });
+              await db.execute('PRAGMA foreign_keys = ON');
+            }
           } catch (_) {}
         },
       ),
@@ -436,20 +555,85 @@ class DBHelper {
   }
 
   static Future<String> getNextInvoiceNumber() async {
+    return getNextDocumentNumber(Invoice.typeTaxInvoice);
+  }
+
+  static Future<String> getNextDocumentNumber(String docType) async {
     final db = await database;
     final rows = await db.query(
       'invoices',
       columns: ['invoice_number'],
-      orderBy: 'id DESC',
-      limit: 1,
+      where: 'doc_type = ?',
+      whereArgs: [docType],
     );
-    if (rows.isEmpty) return '512';
-
-    final lastNumStr = rows.first['invoice_number'] as String;
-    final parsed = int.tryParse(lastNumStr);
-    if (parsed != null) {
-      return (parsed + 1).toString();
+    if (rows.isEmpty) {
+      return docType == Invoice.typeEstimate ? '1' : '512';
     }
-    return 'INV-${DateTime.now().millisecondsSinceEpoch % 100000}';
+
+    int? maxNum;
+    for (final row in rows) {
+      final raw = row['invoice_number'] as String? ?? '';
+      final parsed = int.tryParse(raw.trim());
+      if (parsed != null && (maxNum == null || parsed > maxNum)) {
+        maxNum = parsed;
+      }
+    }
+    if (maxNum != null) {
+      return (maxNum + 1).toString();
+    }
+    final prefix = docType == Invoice.typeEstimate ? 'EST' : 'INV';
+    return '$prefix-${DateTime.now().millisecondsSinceEpoch % 100000}';
+  }
+
+  // --- Party Ledger (Payables & Receivables) Operations ---
+  static Future<List<PartyAccount>> getAllParties() async {
+    final db = await database;
+    final partyRows = await db.query('party_accounts', orderBy: 'name ASC');
+    final List<PartyAccount> parties = [];
+    for (final row in partyRows) {
+      final partyId = row['id'] as int;
+      final txRows = await db.query(
+        'party_transactions',
+        where: 'party_id = ?',
+        whereArgs: [partyId],
+        orderBy: 'id DESC',
+      );
+      final txs = txRows.map((t) => PartyTransaction.fromMap(t)).toList();
+      parties.add(PartyAccount.fromMap(row, transactions: txs));
+    }
+    return parties;
+  }
+
+  static Future<int> insertParty(PartyAccount party) async {
+    final db = await database;
+    return await db.insert('party_accounts', party.toMap());
+  }
+
+  static Future<int> updateParty(PartyAccount party) async {
+    final db = await database;
+    return await db.update(
+      'party_accounts',
+      party.toMap(),
+      where: 'id = ?',
+      whereArgs: [party.id],
+    );
+  }
+
+  static Future<int> deleteParty(int id) async {
+    final db = await database;
+    return await db.transaction((txn) async {
+      await txn.delete('party_transactions', where: 'party_id = ?', whereArgs: [id]);
+      return await txn.delete('party_accounts', where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  static Future<int> insertPartyTransaction(PartyTransaction tx) async {
+    final db = await database;
+    return await db.insert('party_transactions', tx.toMap());
+  }
+
+  static Future<int> deletePartyTransaction(int id) async {
+    final db = await database;
+    return await db.delete('party_transactions', where: 'id = ?', whereArgs: [id]);
   }
 }

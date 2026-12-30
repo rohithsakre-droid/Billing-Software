@@ -58,9 +58,17 @@ class _GstRateFieldState extends State<GstRateField> {
         suffixText: '%',
         border: const OutlineInputBorder(),
         isDense: widget.isDense,
+        contentPadding: widget.isDense
+            ? const EdgeInsets.symmetric(horizontal: 10, vertical: 10)
+            : const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        suffixIconConstraints: const BoxConstraints(
+          minWidth: 28,
+          minHeight: 28,
+        ),
         suffixIcon: PopupMenuButton<double>(
           tooltip: 'Select preset GST %',
-          icon: const Icon(Icons.arrow_drop_down),
+          padding: EdgeInsets.zero,
+          icon: const Icon(Icons.arrow_drop_down, size: 20),
           onSelected: (rate) {
             _ctrl.text = _formatRate(rate);
             _ctrl.selection = TextSelection.fromPosition(

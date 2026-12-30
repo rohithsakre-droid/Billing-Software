@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:billing_app/models/company_settings.dart';
 import 'package:billing_app/models/invoice.dart';
+import 'package:billing_app/models/party_ledger.dart';
 import 'package:billing_app/utils/number_to_words.dart';
 
 void main() {
@@ -142,6 +143,119 @@ void main() {
       expect(taxSummary.first.igstAmount, 3600.00);
       expect(taxSummary.first.cgstAmount, 0.0);
       expect(taxSummary.first.sgstAmount, 0.0);
+    });
+
+    test('Rounds grandTotal to nearest integer when roundOffEnabled is true', () {
+      final item = InvoiceItem(
+        name: 'Item A',
+        hsnSac: '8504',
+        quantity: 1,
+        price: 100.50,
+        gstRate: 18.0, // 100.50 * 1.18 = 118.59 -> rounds to 119.00
+      );
+
+      final roundedInvoice = Invoice(
+        invoiceNumber: '514',
+        date: '25-11-2026',
+        placeOfSupply: '29-Karnataka',
+        customerName: 'TEST',
+        customerAddress: 'BLR',
+        customerPhone: '9999999999',
+        customerGstin: '',
+        customerState: '29-Karnataka',
+        items: [item],
+        roundOffEnabled: true,
+      );
+
+      expect(roundedInvoice.subtotal, closeTo(118.59, 0.001));
+      expect(roundedInvoice.roundOffAmount, closeTo(0.41, 0.001));
+      expect(roundedInvoice.grandTotal, 119.0);
+
+      final unroundedInvoice = Invoice(
+        invoiceNumber: '515',
+        date: '25-11-2026',
+        placeOfSupply: '29-Karnataka',
+        customerName: 'TEST',
+        customerAddress: 'BLR',
+        customerPhone: '9999999999',
+        customerGstin: '',
+        customerState: '29-Karnataka',
+        items: [item],
+        roundOffEnabled: false,
+      );
+
+      expect(unroundedInvoice.roundOffAmount, 0.0);
+      expect(unroundedInvoice.grandTotal, closeTo(118.59, 0.001));
+    });
+
+    test('Supports Estimate docType and serializes doc_type', () {
+      final est = Invoice(
+        invoiceNumber: '1',
+        docType: Invoice.typeEstimate,
+        date: '25-11-2026',
+        placeOfSupply: '29-Karnataka',
+        customerName: 'TEST',
+        customerAddress: 'BLR',
+        customerPhone: '9999999999',
+        customerGstin: '',
+        customerState: '29-Karnataka',
+      );
+
+      expect(est.isEstimate, isTrue);
+      expect(est.toMap()['doc_type'], 'Estimate');
+      final restored = Invoice.fromMap(est.toMap());
+      expect(restored.isEstimate, isTrue);
+      expect(restored.invoiceNumber, '1');
+    });
+
+    test('Calculates PartyAccount You\'ll Get and You\'ll Give balances', () {
+      final party = PartyAccount(
+        id: 1,
+        name: 'ABC Traders',
+        transactions: [
+          PartyTransaction(
+            partyId: 1,
+            type: PartyTransaction.typeReceivable,
+            amount: 10000,
+            date: '30-12-2026',
+            note: 'Invoice #512',
+          ),
+          PartyTransaction(
+            partyId: 1,
+            type: PartyTransaction.typePayable,
+            amount: 3500,
+            date: '30-12-2026',
+            note: 'Part payment received',
+          ),
+        ],
+      );
+
+      expect(party.netBalance, 6500);
+      expect(party.youllGet, 6500);
+      expect(party.youllGive, 0);
+
+      final supplier = PartyAccount(
+        id: 2,
+        name: 'XYZ Supplier',
+        transactions: [
+          PartyTransaction(
+            partyId: 2,
+            type: PartyTransaction.typePayable,
+            amount: 8000,
+            date: '30-12-2026',
+          ),
+          PartyTransaction(
+            partyId: 2,
+            type: PartyTransaction.typeReceivable,
+            amount: 2000,
+            date: '30-12-2026',
+          ),
+        ],
+      );
+
+      expect(supplier.netBalance, -6000);
+      expect(supplier.youllGet, 0);
+      expect(supplier.youllGive, 6000);
     });
   });
 }

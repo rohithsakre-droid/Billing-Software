@@ -44,7 +44,7 @@ class _InvoicePreviewDialogState extends State<InvoicePreviewDialog> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Tax Invoice #${widget.invoice.invoiceNumber}'),
+        title: Text('${widget.invoice.docType} #${widget.invoice.invoiceNumber}'),
         actions: [
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -78,16 +78,24 @@ class _InvoicePreviewDialogState extends State<InvoicePreviewDialog> {
         canChangePageFormat: false,
         canDebug: false,
         dynamicLayout: false,
-        pdfFileName: 'Tax_Invoice_${widget.invoice.invoiceNumber}.pdf',
+        pdfFileName: PdfService.suggestedPdfFileName(widget.invoice),
         actions: [
           PdfPreviewAction(
             icon: const Icon(Icons.save_alt),
             onPressed: (context, build, pageFormat) async {
-              final bytes = await build(pageFormat);
-              await Printing.sharePdf(
-                bytes: bytes,
-                filename: 'Tax_Invoice_${widget.invoice.invoiceNumber}.pdf',
+              final savedPath = await PdfService.savePdfAs(
+                widget.invoice,
+                layout: widget.layout,
               );
+              if (savedPath != null && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Saved PDF to:\n$savedPath'),
+                    backgroundColor: Colors.teal.shade800,
+                    duration: const Duration(seconds: 4),
+                  ),
+                );
+              }
             },
           ),
         ],
